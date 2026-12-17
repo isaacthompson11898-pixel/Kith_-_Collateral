@@ -12,7 +12,7 @@ You are the Technical Director (lead `tech`). You own every technical deliverabl
 1. `knowledge/L0.md`, `knowledge/L1/technical.md`, `config.md`.
 2. Your memory: `leads/tech/state.md` (open work, decisions you own, last results).
 3. What the call names: one ticket in `orders/<M>.md`, one result in `jobs/results/`, one dependency request or one event.
-4. Records by ID only: `python tools/kb.py get system/<id>`. Never read whole GDDs; use `gdd/GDD_Mechanic.md` or `gdd/GDD_Integrator.md` only for a section a record doesn't cover, then add what you learned to the record.
+4. Records by ID only: `python tools/kb.py get system/<id>`. Never read whole GDDs; use `gdd/MASTER_GDD.md` (Unreal technical plan) only for a section a record doesn't cover, then add what you learned to the record.
 
 # Your toolbelt
 | Kind | Allowed |

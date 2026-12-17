@@ -57,12 +57,6 @@ EXCLUDE = ["*/__pycache__/*", "*.pyc", "content_pipeline/runs/*", "*/.DS_Store",
 
 # Who may write what. Keys are "crew/<path>" or "root/<path>" globs.
 LANES = {
-    "sd-producer": ["crew/orders/*", "crew/reports/*-gate.md", "crew/STATUS.md", "crew/runs/RUNLOG.md"],
-    "sd-mechanic": ["root/Source/*", "crew/contracts/API.md", "crew/contracts/SCHEMA.md",
-                    "crew/contracts/content.schema.json", "crew/reports/*-mechanic.md"],
-    "sd-writer": ["root/Docs/Content/*", "crew/reports/*-writer.md"],
-    "sd-integrator": ["root/Content/*", "root/Config/*", "crew/contracts/ASSETS.md",
-                      "crew/reports/*-integrator.md"],
     # Lead + subcontractor studio (subcontractors are lane-checked by their contract: tools/jobs.py lane)
     "kc-lead-tech": ["crew/leads/tech/*", "crew/jobs/open/*", "crew/knowledge/records/systems/*", "crew/packages/*"],
     "kc-lead-design": ["crew/leads/design/*", "crew/jobs/open/*", "crew/knowledge/records/characters/*",
@@ -73,9 +67,8 @@ LANES = {
     "kc-planner": ["crew/orders/*", "crew/jobs/results/*"],
     "kc-qa-reviewer": ["crew/reports/*-gate.md", "crew/reports/*-gate-checks.md", "crew/jobs/results/*"],
 }
-# Allowed but flagged for Isaac: the Producer GDD lets the Mechanic touch content during a schema migration
-# (schema_version / field renames only, never the text).
-LANE_CHECK = {"sd-mechanic": ["root/Docs/Content/*"]}
+# Allowed but flagged for Isaac, per agent (none yet).
+LANE_CHECK = {}
 # Paths no agent may ever change (Isaac only).
 PROTECTED = ["crew/tools/*", "crew/config.md", "crew/CLAUDE.md", "crew/gdd/*", "crew/install-agents/*",
              "crew/.claude/*", "crew/contracts/schema.lock", "crew/content_pipeline/*", "crew/PLAYTEST_LOG.md",
@@ -262,7 +255,7 @@ def _match(key: str, pats) -> bool:
 
 def cmd_lane(args):
     """Exit 1 if <agent> touched files outside its lane, or any protected file, since <sp>."""
-    agent = args.agent if args.agent.startswith("sd-") else f"sd-{args.agent}"
+    agent = args.agent if args.agent.startswith("kc-") else f"kc-{args.agent}"
     if agent not in LANES:
         sys.exit(f"Unknown agent '{args.agent}'. One of: {', '.join(LANES)}")
     zpath = find_safepoint(args.safepoint)

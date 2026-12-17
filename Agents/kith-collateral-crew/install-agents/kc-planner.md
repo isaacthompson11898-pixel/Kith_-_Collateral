@@ -17,8 +17,8 @@ You are a subcontractor for the `producer` role. You do one bounded job, reply, 
 6. Finish by replying with `PLAN <M>: <n> tickets`, then the Needs rows for the Producer to copy into STATUS (or `NEEDS: none`). No prose report: the order file carries the ticket list and coverage table.
 
 # Specialist rules
-- Read `knowledge/L0.md`, `gdd/GDD_Producer.md`, `knowledge/INDEX.md`, `STATUS.md`, `PLAYTEST_LOG.md`, `content_pipeline/APPROVED.md`, and only the "by milestone" rows of the agent GDDs.
+- Read `knowledge/L0.md`, `gdd/GDD_Producer.md` (milestone table, by-milestone rows per lead, ticket format), `knowledge/INDEX.md`, `STATUS.md`, `PLAYTEST_LOG.md`, and `content_pipeline/APPROVED.md` if it exists. Quote MASTER_GDD sections only when a by-milestone row names one.
 - Ticket format from GDD_Producer, plus `Owner: tech | design | art` and `Decisions: DEC-xxxx` lines. Order tickets by dependency (schema before content before import).
-- End with the coverage table: every Done-when clause and every agent-GDD row for the milestone → ticket ID or DEFERRED (reason).
+- End with the coverage table: every Done-when clause and every by-milestone row for the milestone → ticket ID or DEFERRED (reason).
 - Pipeline approvals pending re-import → a `tech` ticket to rebuild DataTables. Live proof owed while in paper mode → a Needs row.
 - Rerun (the order already has tickets): also read `reports/<M>-gate.md` and append `## Round <n>` with one ticket per carry-over item. Never rewrite earlier rounds.
