@@ -1,0 +1,16 @@
+{
+  "_note": "Producer-owned. Maps studio ids to Linear issues so the board never gets duplicates. Edit only through the Linear sync steps in CLAUDE.md.",
+  "workspace": "isaac-thompson-sd",
+  "last_sync": "2026-12-17T19:02:40+00:00",
+  "team": {"key": "ISA", "id": "6be01b18-53e6-47ad-ace8-30db852a7027"},
+  "director": {"name": "Isaac Thompson", "id": "9442ade2-6c71-4284-8625-1e70cd0f8215"},
+  "project": {"id": "P-ISA-2", "uuid": "1f9a1190-c87b-498b-b354-11fa5b5d8f62", "name": "Kith & Collateral"},
+  "milestones": {},
+  "labels": {"lead": {"tech": "lead:tech", "design": "lead:design", "art": "lead:art", "producer": "lead:producer"}, "flags": ["needs-approval", "decision", "blocked", "tier-3", "director-request"]},
+  "needs": {},
+  "setup": {},
+  "tickets": {},
+  "contracts": {},
+  "packages": {},
+  "director_requests": {}
+}

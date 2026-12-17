@@ -1,0 +1,50 @@
+# Who may request which specialist, and what each specialist may use.
+# Single source for tools/jobs.py checks. Edit with care: Isaac-owned (tools/ is protected).
+leads:
+  producer: [kc-planner, kc-qa-reviewer]
+  tech: [kc-cpp-engineer, kc-unreal-operator, kc-debug]
+  design: [kc-quest-designer, kc-dialogue-writer, kc-balance-analyst, kc-level-builder, kc-design-reviewer]
+  art: [kc-blender-prep, kc-procedural-builder, kc-lookdev]
+
+specialists:
+  kc-cpp-engineer:      {parent: tech,     l1: technical,        max_tokens: 20000, default_tier: medium,
+                         tools: [read, write, bash, ue.build, ue.test, log_compress, validate, kb]}
+  kc-unreal-operator:   {parent: tech,     l1: technical,        max_tokens: 15000, default_tier: medium,
+                         tools: [read, write, bash, unreal_mcp, build_datatables, log_compress, validate, kb]}
+  kc-debug:             {parent: tech,     l1: technical,        max_tokens: 12000, default_tier: medium,
+                         tools: [read, bash, log_compress, kb]}
+  kc-quest-designer:    {parent: design,   l1: design-narrative, max_tokens: 12000, default_tier: medium,
+                         tools: [read, write, validate, kb]}
+  kc-dialogue-writer:   {parent: design,   l1: design-narrative, max_tokens: 10000, default_tier: medium,
+                         tools: [read, write, validate, kb, content_pipeline.run]}
+  kc-balance-analyst:   {parent: design,   l1: design-narrative, max_tokens: 12000, default_tier: medium,
+                         tools: [read, bash, kb]}
+  kc-level-builder:     {parent: design,   l1: design-narrative, max_tokens: 15000, default_tier: medium,
+                         tools: [read, write, unreal_mcp, kb]}
+  kc-design-reviewer:   {parent: design,   l1: design-narrative, max_tokens: 10000, default_tier: medium,
+                         tools: [read, kb]}
+  kc-blender-prep:      {parent: art,      l1: art,              max_tokens: 12000, default_tier: medium,
+                         tools: [read, write, blender_mcp, blender_validate, blender_export, kb]}
+  kc-procedural-builder: {parent: art,     l1: art,              max_tokens: 15000, default_tier: medium,
+                         tools: [read, write, blender_mcp, blender_validate, kb]}
+  kc-lookdev:           {parent: art,      l1: art,              max_tokens: 12000, default_tier: medium,
+                         tools: [read, write, unreal_mcp, kb]}
+  kc-qa-reviewer:       {parent: producer, l1: qa,               max_tokens: 20000, default_tier: medium,
+                         tools: [read, bash, gate, validate, unreal_mcp_read, kb]}
+  kc-planner:           {parent: producer, l1: null,             max_tokens: 30000, default_tier: high,
+                         tools: [read, write, kb]}
+
+# Paths no contract may ever allow (RED or Isaac-only).
+never_allow:
+  - "crew/tools/**"
+  - "crew/config.md"
+  - "crew/CLAUDE.md"
+  - "crew/gdd/**"
+  - "crew/.claude/**"
+  - "crew/install-agents/**"
+  - "crew/contracts/schema.lock"
+  - "crew/jobs/toolbelts.yaml"
+  - "*.uproject"
+  - "Config/DefaultEngine.ini"
+  - "Content/World/**"
+  - "Art/Masters/**"

@@ -1,0 +1,7 @@
+{
+  "schema_version": 0,
+  "locked": false,
+  "npc_ids": ["player"],
+  "hub_ids": ["foundation", "undertrack", "freightline_docks", "halo_row", "glasswater_exchange", "skyport"],
+  "files": {}
+}

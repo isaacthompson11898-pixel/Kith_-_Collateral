@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "model": "sonnet",
+  "top_k": 6,
+  "max_revision_passes": 1,
+  "max_rows_per_task": 4,
+  "knowledge_sources": [
+    "gdd/MASTER_GDD.md",
+    "gdd/GDD_Writer.md",
+    "gdd/GDD_Mechanic.md",
+    "gdd/GDD_Integrator.md",
+    "contracts/SCHEMA.md"
+  ],
+  "knowledge_globs": [
+    "docs/**/*.md",
+    "docs/**/*.txt"
+  ],
+  "existing_content_glob": "{project_root}/Docs/Content/*.json",
+  "runs_dir": "content_pipeline/runs",
+  "approved_prefix": "generated",
+  "claude_command": "claude",
+  "use_bare_mode": "auto",
+  "critic_model": "opus",
+  "call_timeout_seconds": 600,
+  "pinned_top_k": 6,
+  "max_existing_npc_lines": 8
+}

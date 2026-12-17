@@ -1,0 +1,103 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Kith & Collateral subcontractor result",
+ "description": "Written by the specialist to jobs/results/<contract_id>.result.yaml (YAML). Checked by tools/jobs.py check-result.",
+ "type": "object",
+ "required": [
+  "contract_id",
+  "status",
+  "summary",
+  "files_changed",
+  "validation",
+  "acceptance",
+  "issues",
+  "dependency_required",
+  "escalation",
+  "usage"
+ ],
+ "properties": {
+  "contract_id": {
+   "type": "string"
+  },
+  "status": {
+   "enum": [
+    "COMPLETE",
+    "PARTIAL",
+    "BLOCKED",
+    "FAILED",
+    "DEPENDENCY_REQUIRED"
+   ]
+  },
+  "summary": {
+   "type": "string",
+   "description": "25 words max"
+  },
+  "files_changed": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "deltas": {
+   "type": "object",
+   "description": "systems / assets / text / findings: compact changes, not whole files"
+  },
+  "validation": {
+   "type": "object",
+   "description": "check name -> pass/fail/one line"
+  },
+  "acceptance": {
+   "type": "object",
+   "properties": {
+    "met": {
+     "type": "integer"
+    },
+    "of": {
+     "type": "integer"
+    }
+   }
+  },
+  "issues": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "dependency_required": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "properties": {
+    "specialist": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    },
+    "required_input": {
+     "type": "string"
+    }
+   }
+  },
+  "escalation": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "usage": {
+   "type": "object",
+   "properties": {
+    "tokens_in": {},
+    "tokens_out": {},
+    "attempts": {
+     "type": "integer"
+    }
+   }
+  },
+  "next_step": {
+   "type": "string"
+  }
+ }
+}

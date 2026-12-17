@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/tools/**)",
+      "Edit(/config.md)",
+      "Edit(/CLAUDE.md)",
+      "Edit(/gdd/**)",
+      "Edit(/install-agents/**)",
+      "Edit(/.claude/**)",
+      "Edit(/content_pipeline/**)",
+      "Edit(/contracts/schema.lock)",
+      "Edit(/_safepoints/**)",
+      "Edit(/_backups/**)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean:*)",
+      "Bash(git push --force:*)",
+      "Bash(git stash:*)",
+      "Bash(python tools/validate.py --lock-schema:*)",
+      "Bash(python3 tools/validate.py --lock-schema:*)",
+      "Edit(/knowledge/L0.md)",
+      "Edit(/knowledge/L1/**)",
+      "Edit(/jobs/toolbelts.yaml)",
+      "Edit(/jobs/schema/**)",
+      "Edit(/.mcp.json)",
+      "Bash(python content_pipeline/run.py approve:*)",
+      "Bash(python content_pipeline/run.py unapprove:*)",
+      "Bash(python3 content_pipeline/run.py approve:*)",
+      "Bash(python3 content_pipeline/run.py unapprove:*)"
+    ]
+  },
+  "enabledMcpjsonServers": [
+    "unreal-mcp",
+    "linear"
+  ]
+}
