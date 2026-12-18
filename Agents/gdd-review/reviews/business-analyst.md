@@ -1,0 +1,51 @@
+# Production/Business Analyst — Round 1
+
+## 1. Scope is several games, sized for one small team (MAJOR, trending BLOCKING)
+**Problem.** The 8-10 hour Mirethe release bundles: crowd-identification investigation, a traversal chase, a full stealth-infiltration game (light/noise sampling, lockpicks, pickpocketing, bodies, guard alert states), lethal/non-lethal combat with cover, a hover-bike vehicle game with chase AI, a Heat/Enforcer system, a four-track progression/Standing economy, a five-district story with memory scenes, and a scoped-out-but-designed multi-planet layer. Each of these is a genre-sized system. Only the first two pillars are the stated differentiator ("Identify is the step that makes Kith & Collateral different").
+**Source.** Pillars 3 (stealth) and the "Stealth: the Hand's craft", "Combat", "Hover bike" and "Heat" sections; "Systems" table (about 12 new systems, most marked with no PostApocalypse reuse "—"); "Milestones" (six milestones, no dates, no team size or budget stated).
+**Why it matters.** Mass AI crowds with actor promotion, motion-matched traversal, realistic City Sample/MetaHuman rendering and a stealth sandbox are each high-risk. The doc names the M1 hunt as "the bet" but never says which systems are cut if M1 or the performance budget fails.
+
+## 2. No cut line: load-bearing vs decorative features are not separated (MAJOR)
+**Problem.** The doc never ranks features. Likely decorative for a first release: three ship-departure branches (Ledger/Hand/Alone) with no planet to use them, a memory scene per craft technique, the Rank 1-10 plus Standing (per organisation) plus craft plus gear four-track system, hidden warrants, bargains, rival-hunter capture stealing, body carry/hiding, and the tier-3 gadget variants (seven items, three tiers each). Beyond Mirethe is labelled "still open" yet affects the ship hub map, travel menu and exit branches that are already in the technical plan.
+**Source.** "Leaving Mirethe", "Progression and gear", "Ship and planet travel" row, "Beyond Mirethe".
+**Fix direction.** Mark each system as core / ship-with-v1 / cuttable, and define the minimum slice that still delivers the fantasy.
+
+## 3. Proposed changes add content and pressure systems with no scope accounting, and undercut the pillars (MAJOR)
+**Problem.** Change 5 adds a Ledger-assigned contract director on an 18-24 real-minute timer, a three-stage escalating dialogue ladder, and a rival hunter that races Ren to a mark with a failure fee. That is a new simulation (off-screen mark/rival state, timer, in-world "days") plus a lot of VO/text, on top of an already unscoped board. It also conflicts with the identity of the design: the doc sells a player who chooses how to split credits and approach, and a clock that punishes "taking too long" works against Pillar 3 (case it, scout, learn patrols), which is slow by nature. Change 2 ("you will kill or capture whoever we tell you to") and change 1 (some must-kill, some must-live) push the player into lethal choices that the doc currently treats as optional and that raise Heat and halve pay. Change 1 also needs per-contract failure states the current "Fairness rules" and pay rules do not cover.
+**Source.** Proposed changes 1, 2, 5 vs Pillar 3, "Combat", "Pay rules".
+**Severity note.** MAJOR rather than BLOCKING only because it is a proposal and reversible before M1.
+
+## 4. Audience and market positioning are never stated (MAJOR)
+**Problem.** There is no target player, comparable shipped titles, price point, platform beyond "PC", or reason this wins in a 2026 market. The Inspirations table names only cancelled or decades-old games (Prey 2, 1313, a 2003-era hunter game, KOTOR) and an internal prototype. Nothing identifies who is under-served, what current games (stealth-action, open-world crime, immersive sims, hunter/investigation games) it competes with, or why a solo UE5 realistic-sci-fi title with MetaHumans and City Sample can stand out visually without AAA content volume. Reference-heavy marketing risk: the first-listed references are cancelled or franchise-bound properties, so the "mood and shape" pitch cannot be leaned on in store copy.
+**Source.** "Inspirations" and "Overview" (no audience, no comps, no price or monetization); "Scope" (8-10 hours with repeatable contracts and no replay-value argument).
+
+## 5. Asset and legal risk is deferred while the plan depends on it (MINOR, rising to MAJOR if unresolved by M1)
+**Problem.** The plan leans on a library of third-party Fab packs (about 40 items) and an unidentified hover bike asset ("source to confirm", still an open item) for a core vehicle and a locked decision. Licences for shipped use, engine-version support (UE 5.8.3 vs 5.9), and plugin dependence (NPC Eyes Sight System PRO, others "to evaluate") are unresolved, and a hodgepodge of asset-flip kits (Cyberpunk, Synthwave, Tropical Sci-Fi, Asian Canal) across levels risks a visual identity at odds with "realistic sci-fi" and "each level has its own tone". The doc also lists no budget, funding, release target or dates ("Dates are set once..."), so none of the above can be weighed against cost.
+**Source.** "Asset plan from the Fab library", "Still open" (hover bike, engine version), "Milestones and scope".
+
+## Round 2 — Cross-examination
+
+### Conflicts
+
+**Player Psychologist #1 and QA #3 (assigned-contract clock = BLOCKING) vs. my #3 (MAJOR).** Three colleagues rate the timer BLOCKING and I rated it MAJOR "because it is a proposal". I now accept that rating is too low, but for a different reason than theirs. Their argument is about player feel and undefined edge cases (pause, stacking). My production argument is stronger: the clock is a new simulation (off-screen mark and rival state, persistent day counter, cross-level save/load) that has no row in the Systems table, no owner and no estimate. A proposal that adds unowned work to a project with no dates is blocking at the point it is accepted, not at the point it ships. I still disagree with the Psychologist on the fix direction (tuning the nag lines and fee). Tuning does not remove the cost. The cheapest correct move is to cut proposal 5 to a single, non-timed "Ledger board pin" (one highlighted contract, no clock, no rival, no fee) and revisit it after M1.
+
+**Systems Designer #3 (organisation contracts clear every tranche, street bounties become filler) vs. my #2 (no cut line).** The Systems Designer wants more rank/XP curves, gear prices and organisation-contract cooldowns. From a production view that is the wrong response: every new tuning table is more content to balance for a team of unstated size. Their own finding supports a cut instead. If street bounties are filler after Level 1, the lowest-cost fix is to make organisation contracts the spine and cap street bounties to a tutorial-length set, which also shrinks the Mass-crowd content I would otherwise have to ship at volume. I would not fund an XP curve and four-track economy until M1 proves the hunt is fun.
+
+**Narrative Critic #5 (Sela, Corvin, Dex unused; ending lacks a Teodor beat) vs. my #2.** The Critic asks for more story content: a Teodor beat on Mirethe, setup for the three exit branches, cast appearances. I agree the three branches are unsupported, which is why I listed them as decorative, but the Critic's fix adds authored content while mine removes the branches. These conflict. My position: collapse the exit to one ending with one Teodor beat, and hold the Hand/Alone branches until a second planet exists. That satisfies the Critic's payoff concern at a fraction of the VO and cinematic cost.
+
+### Connections
+
+**Feasibility Lead #2 (Mass crowd promotion has no prototype or fallback) + my #4 (no audience, no comps).** Combined, these show the project's only differentiator is both the highest technical risk and the least market-validated. If crowd identification fails at M1, the game is a mid-tier stealth/bike game with no stated audience and no comp to fall back on. The M1 gate therefore needs a business exit condition (what we ship or stop if it fails), not just a tech pass/fail. Neither of us alone says this.
+
+**QA #1 / Systems #2 (debt arithmetic breaks) + my #5 (no budget or funding stated).** Debt is the game's win condition and it is now an open number. Without a budget there is also no way to decide how much balance-testing time to buy. Every one of the "define the debt ledger" tasks is also a QA/tuning task, and I would count it as roughly one extra milestone of balance work, which is exactly the unfunded part.
+
+**Psychologist #2 / QA #5 (debt spiral, no recovery) + my #3.** Retention risk is a commercial risk. A spiral that makes the game unwinnable converts directly to refunds, since a 8-10 hour premium PC title has little tolerance for a soft-locked economy. This raises the cost of leaving the proposals unreconciled beyond a design nicety.
+
+**Feasibility #4 (three fee types, item rewards need unique-item generation) + Systems #5 (bargain items bypass gear tiers).** Together they show proposal 4 requires a new item pipeline. That is a production cost the proposal's author did not estimate; I would cut it entirely, which also deletes the Psychologist's "opaque barter" issue.
+
+### Revisions
+
+- **Upgrade #3 from MAJOR to BLOCKING for proposal 5 specifically** (clock, rival, failure fee), per above. Keep proposals 1, 2 and 4 at MAJOR. Proposals 1 and 3 are data and tuning work; 2 is a text change.
+- **Upgrade #4 (audience/market) in practice**, not in label: it should be a pre-M1 deliverable alongside the target PC spec, because the comps determine the budget and the visual bar.
+- **Downgrade #5 asset/licence risk to MINOR and drop "rising to MAJOR".** The Feasibility Lead's findings carry the real risk (Mass AI, motion-matching integration, third-party perception plugins); a licence check is a one-day task that should simply be on the M0 checklist, not a review-level concern. The one part I keep is the unidentified hover bike asset, since a core vehicle depends on it.
+- **Keep #1 and #2 as written.** Feasibility #1 independently reaches the same BLOCKING scope conclusion, and I would merge the two into one recommendation: a ranked cut list, with M1 pass/fail criteria, before any dates are set.

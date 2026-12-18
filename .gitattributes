@@ -13,3 +13,4 @@
 *.ttf filter=lfs diff=lfs merge=lfs -text
 *.exr filter=lfs diff=lfs merge=lfs -text
 *.tga filter=lfs diff=lfs merge=lfs -text
+* !text !filter !merge !diff
