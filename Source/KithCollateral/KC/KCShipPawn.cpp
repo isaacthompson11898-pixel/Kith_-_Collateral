@@ -78,6 +78,8 @@ void AKCShipPawn::BeginPlay()
 
 	FitCollisionToMeshes();
 	BuildInput();
+	// Chase camera sits behind the nose, not behind the actor's X axis.
+	CameraBoom->SetRelativeRotation(FRotator(0.f, NoseYaw, 0.f));
 }
 
 void AKCShipPawn::FitCollisionToMeshes()
@@ -198,21 +200,24 @@ void AKCShipPawn::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	// Turn: mouse/stick yaw and pitch, keys roll, optional auto-level.
+	// Steer in the nose's frame (actor rotation plus NoseYaw), then convert back to the actor.
+	const FQuat NoseOffset = FRotator(0.f, NoseYaw, 0.f).Quaternion();
+	FQuat Nose = GetActorQuat() * NoseOffset;
 	const float RollDelta = RollInput * RollRate * DeltaTime;
-	AddActorLocalRotation(FRotator(LookInput.Y * LookSensitivity, LookInput.X * LookSensitivity, RollDelta));
+	Nose = Nose * FRotator(LookInput.Y * LookSensitivity, LookInput.X * LookSensitivity, RollDelta).Quaternion();
 	LookInput = FVector2D::ZeroVector;
 	if (bAutoLevelRoll && FMath::IsNearlyZero(RollInput))
 	{
-		FRotator Rot = GetActorRotation();
-		Rot.Roll = FMath::FInterpTo(Rot.Roll, 0.f, DeltaTime, 1.5f);
-		SetActorRotation(Rot);
+		FRotator Level = Nose.Rotator();
+		Level.Roll = FMath::FInterpTo(Level.Roll, 0.f, DeltaTime, 1.5f);
+		Nose = Level.Quaternion();
 	}
+	SetActorRotation(Nose * NoseOffset.Inverse());
 
-	// Thrust in ship space, then integrate.
+	// Thrust in the nose's frame, then integrate.
 	const float Boost = bBoosting ? BoostMultiplier : 1.f;
 	const FVector LocalThrust = FVector(ThrustInput, StrafeInput, LiftInput).GetClampedToMaxSize(1.f) * Acceleration * Boost;
-	Velocity = StepVelocity(Velocity, GetActorQuat().RotateVector(LocalThrust), Drag, MaxSpeed * Boost, DeltaTime);
+	Velocity = StepVelocity(Velocity, Nose.RotateVector(LocalThrust), Drag, MaxSpeed * Boost, DeltaTime);
 
 	FVector Move = Velocity * DeltaTime;
 	if (Move.IsNearlyZero())

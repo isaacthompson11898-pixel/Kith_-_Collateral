@@ -54,25 +54,29 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship")
 	TObjectPtr<UCameraComponent> Camera;
 
+	/** Yaw of the model's nose relative to the actor's X axis (90 = nose along +Y). Thrust, turning and the camera follow the nose. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight", meta = (Units = "deg"))
+	float NoseYaw = 0.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight", meta = (Units = "cm/s"))
-	float MaxSpeed = 6000.f;
+	float MaxSpeed = 9000.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight")
-	float Acceleration = 4000.f;
+	float Acceleration = 10000.f;
 
 	/** Velocity bleed per second (higher = stops faster when you let go). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight")
-	float Drag = 1.2f;
+	float Drag = 0.8f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight", meta = (ClampMin = "1.0"))
 	float BoostMultiplier = 2.5f;
 
 	/** Degrees of turn per unit of mouse/stick input per frame. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight")
-	float LookSensitivity = 0.6f;
+	float LookSensitivity = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight", meta = (Units = "deg/s"))
-	float RollRate = 70.f;
+	float RollRate = 90.f;
 
 	/** Eases roll back to level when no roll input is held (keeps city flying readable). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight")
