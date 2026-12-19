@@ -190,20 +190,17 @@ bool UKCManeuverComponent::TryBoardShip()
 	{
 		return false;
 	}
+	// Only a pilot seat within reach puts the player at the controls.
 	const FVector From = Character->GetActorLocation();
-	AKCShipPawn* Best = nullptr;
-	float BestDistance = BoardRange;
 	for (TActorIterator<AKCShipPawn> It(GetWorld()); It; ++It)
 	{
-		// Distance to the ship's bounding box, so big ships can be boarded from their sides.
-		FVector Origin, Extent;
-		It->GetActorBounds(true, Origin, Extent);
-		const float Distance = FMath::Sqrt(FBox(Origin - Extent, Origin + Extent).ComputeSquaredDistanceToPoint(From));
-		if (Distance <= BestDistance && It->CanBeBoarded())
+		if (It->CanBeBoarded())
 		{
-			Best = *It;
-			BestDistance = Distance;
+			if (USceneComponent* Seat = It->FindSeatNear(From, BoardRange))
+			{
+				return It->Board(Character, Seat);
+			}
 		}
 	}
-	return Best && Best->Board(Character);
+	return false;
 }

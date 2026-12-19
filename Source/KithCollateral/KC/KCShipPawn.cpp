@@ -6,6 +6,7 @@
 #include "Components/ChildActorComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -53,6 +54,33 @@ FVector AKCShipPawn::StepVelocity(const FVector& InVelocity, const FVector& InAc
 	const FVector Accelerated = InVelocity + InAcceleration * DeltaTime;
 	// Exponential drag: frame-rate independent, coasts to a stop when thrust is released.
 	return (Accelerated * FMath::Exp(-InDrag * DeltaTime)).GetClampedToMaxSize(InMaxSpeed);
+}
+
+float AKCShipPawn::StepThrottle(float InThrottle, float ScrollDelta, float Step, float InMaxThrottle)
+{
+	// One notch per event; the wheel's magnitude varies by mouse, so only its direction counts.
+	return FMath::Clamp(InThrottle + FMath::Sign(ScrollDelta) * Step, 1.f, InMaxThrottle);
+}
+
+USceneComponent* AKCShipPawn::FindSeatNear(const FVector& Location, float MaxDistance) const
+{
+	USceneComponent* Best = nullptr;
+	float BestDistSq = FMath::Square(MaxDistance);
+	TArray<USceneComponent*> Parts;
+	GetComponents<USceneComponent>(Parts, /*bIncludeFromChildActors=*/true);
+	for (USceneComponent* Part : Parts)
+	{
+		if (Part->ComponentHasTag(PilotSeatTag))
+		{
+			const float DistSq = FVector::DistSquared(Part->GetComponentLocation(), Location);
+			if (DistSq <= BestDistSq)
+			{
+				Best = Part;
+				BestDistSq = DistSq;
+			}
+		}
+	}
+	return Best;
 }
 
 void AKCShipPawn::BeginPlay()
@@ -126,6 +154,9 @@ void AKCShipPawn::BuildInput()
 	LookAction = MakeAction(TEXT("IA_ShipLook"), EInputActionValueType::Axis2D);
 	BoostAction = MakeAction(TEXT("IA_ShipBoost"), EInputActionValueType::Boolean);
 	ExitAction = MakeAction(TEXT("IA_ShipExit"), EInputActionValueType::Boolean);
+	ThrottleAction = MakeAction(TEXT("IA_ShipThrottle"), EInputActionValueType::Axis1D);
+	MappingContext->MapKey(ThrottleAction, EKeys::MouseWheelAxis);
+	MapAxis(ThrottleAction, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down);
 
 	MapAxis(ThrustAction, ForwardKey, BackKey);
 	MapAxis(StrafeAction, RightKey, LeftKey);
@@ -167,6 +198,8 @@ void AKCShipPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponen
 	Input->BindAction(BoostAction, ETriggerEvent::Started, this, &AKCShipPawn::StartBoost);
 	Input->BindAction(BoostAction, ETriggerEvent::Completed, this, &AKCShipPawn::StopBoost);
 	Input->BindAction(ExitAction, ETriggerEvent::Started, this, &AKCShipPawn::Disembark);
+	// Started fires once per wheel notch / d-pad press.
+	Input->BindAction(ThrottleAction, ETriggerEvent::Started, this, &AKCShipPawn::ScrollThrottle);
 }
 
 void AKCShipPawn::PossessedBy(AController* NewController)
@@ -214,14 +247,16 @@ void AKCShipPawn::Tick(float DeltaTime)
 	}
 	SetActorRotation(Nose * NoseOffset.Inverse());
 
-	// Thrust in the nose's frame, then integrate.
-	const float Boost = bBoosting ? BoostMultiplier : 1.f;
-	const FVector LocalThrust = FVector(ThrustInput, StrafeInput, LiftInput).GetClampedToMaxSize(1.f) * Acceleration * Boost;
-	Velocity = StepVelocity(Velocity, Nose.RotateVector(LocalThrust), Drag, MaxSpeed * Boost, DeltaTime);
+	// Thrust in the nose's frame, then integrate. Throttle scales the base speed; boost multiplies on top.
+	const bool bBoostActive = BoostTank.Update(bBoosting, DeltaTime);
+	const float SpeedScale = Throttle * (bBoostActive ? BoostMultiplier : 1.f);
+	const FVector LocalThrust = FVector(ThrustInput, StrafeInput, LiftInput).GetClampedToMaxSize(1.f) * Acceleration * SpeedScale;
+	Velocity = StepVelocity(Velocity, Nose.RotateVector(LocalThrust), Drag, MaxSpeed * SpeedScale, DeltaTime);
 
 	FVector Move = Velocity * DeltaTime;
 	if (Move.IsNearlyZero())
 	{
+		ShowReadout(bBoostActive, nullptr);
 		return;
 	}
 
@@ -240,12 +275,33 @@ void AKCShipPawn::Tick(float DeltaTime)
 	const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Start, Start + Move, CollisionBox->GetComponentQuat(), ECC_Pawn,
 		FCollisionShape::MakeBox(CollisionBox->GetScaledBoxExtent()), Params);
 	// Starting overlapped (e.g. parked on its landing pad) must not trap the ship.
+	const AActor* BlockedBy = nullptr;
 	if (bHit && !Hit.bStartPenetrating)
 	{
 		Move *= FMath::Max(0.f, Hit.Time - 0.01f);
 		Velocity = FVector::VectorPlaneProject(Velocity, Hit.ImpactNormal);
+		BlockedBy = Hit.GetActor();
 	}
 	AddActorWorldOffset(Move);
+	ShowReadout(bBoostActive, BlockedBy);
+}
+
+void AKCShipPawn::ShowReadout(bool bBoostActive, const AActor* BlockedBy) const
+{
+#if !UE_BUILD_SHIPPING
+	if (!bShowFlightReadout || !GEngine || !Controller)
+	{
+		return;
+	}
+	const FString Tank = BoostTank.bLockedOut ? TEXT("recharging") : (bBoostActive ? TEXT("BOOSTING") : TEXT("ready"));
+	GEngine->AddOnScreenDebugMessage(41001, 0.f, FColor::Cyan,
+		FString::Printf(TEXT("Throttle %d%%   Speed %d m/s   Boost %.1f/%.0fs (%s)"),
+			FMath::RoundToInt(Throttle * 100.f), FMath::RoundToInt(Velocity.Size() / 100.f), BoostTank.Charge, BoostTank.Capacity, *Tank));
+	if (BlockedBy)
+	{
+		GEngine->AddOnScreenDebugMessage(41002, 1.5f, FColor::Yellow, FString::Printf(TEXT("Blocked by %s"), *BlockedBy->GetActorNameOrLabel()));
+	}
+#endif
 }
 
 bool AKCShipPawn::IsSeatChangeCoolingDown() const
@@ -254,15 +310,16 @@ bool AKCShipPawn::IsSeatChangeCoolingDown() const
 	return World && World->GetTimeSeconds() - LastSeatChangeTime < 0.5;
 }
 
-bool AKCShipPawn::Board(ACharacter* NewPilot)
+bool AKCShipPawn::Board(ACharacter* NewPilot, USceneComponent* Seat)
 {
 	APlayerController* PC = NewPilot ? Cast<APlayerController>(NewPilot->GetController()) : nullptr;
-	if (!PC || !CanBeBoarded())
+	if (!PC || !Seat || !CanBeBoarded())
 	{
 		return false;
 	}
 	LastSeatChangeTime = GetWorld()->GetTimeSeconds();
 	Pilot = NewPilot;
+	PilotSeat = Seat;
 	if (UCharacterMovementComponent* Movement = NewPilot->GetCharacterMovement())
 	{
 		Movement->StopMovementImmediately();
@@ -286,33 +343,33 @@ void AKCShipPawn::Disembark()
 	}
 	LastSeatChangeTime = GetWorld()->GetTimeSeconds();
 
-	// Default exit: beside the collision box, on its narrower side.
-	FVector Offset = ExitOffset;
-	if (Offset.IsNearlyZero())
-	{
-		const FVector Extent = CollisionBox->GetUnscaledBoxExtent();
-		Offset = CollisionBox->GetRelativeLocation() + (Extent.X < Extent.Y ? FVector(Extent.X + 300.f, 0.f, 0.f) : FVector(0.f, Extent.Y + 300.f, 0.f));
-	}
-	FVector ExitPoint = GetActorTransform().TransformPosition(Offset);
+	// Stand up just behind the seat (relative to the nose), on the deck below it.
+	const FVector NoseForward = (GetActorQuat() * FRotator(0.f, NoseYaw, 0.f).Quaternion()).GetForwardVector();
+	const USceneComponent* Seat = PilotSeat.Get();
+	const FVector SeatLocation = Seat ? Seat->GetComponentLocation() : GetActorLocation();
+	const float HalfHeight = Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FVector StandPoint = SeatLocation - NoseForward * 100.f + FVector(0.f, 0.f, HalfHeight);
 
-	// Drop onto whatever is below, if anything is close enough.
+	// The deck is part of the ship, so this trace must not ignore the ship.
 	FHitResult Floor;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCShipExit), false, this);
-	Params.AddIgnoredActor(Body);
-	if (GetWorld()->LineTraceSingleByChannel(Floor, ExitPoint + FVector(0, 0, 500.f), ExitPoint - FVector(0, 0, 20000.f), ECC_Visibility, Params))
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCShipExit), false, Body);
+	const FVector TraceStart = SeatLocation - NoseForward * 100.f + FVector(0.f, 0.f, 100.f);
+	if (GetWorld()->LineTraceSingleByChannel(Floor, TraceStart, TraceStart - FVector(0.f, 0.f, 400.f), ECC_Visibility, Params))
 	{
-		ExitPoint = Floor.ImpactPoint + FVector(0, 0, Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f);
+		StandPoint = Floor.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 5.f);
 	}
 
 	Body->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
-	Body->SetActorLocationAndRotation(ExitPoint, FRotator(0.f, GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Body->SetActorLocationAndRotation(StandPoint, FRotator(0.f, NoseForward.Rotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 	Body->SetActorHiddenInGame(false);
 	Body->SetActorEnableCollision(true);
 	if (UCharacterMovementComponent* Movement = Body->GetCharacterMovement())
 	{
-		Movement->SetMovementMode(MOVE_Falling);
+		Movement->SetMovementMode(MOVE_Walking);
 	}
+	// Leaving the seat stops the ship where it is.
 	Velocity = FVector::ZeroVector;
 	Pilot.Reset();
+	PilotSeat.Reset();
 	PC->Possess(Body);
 }

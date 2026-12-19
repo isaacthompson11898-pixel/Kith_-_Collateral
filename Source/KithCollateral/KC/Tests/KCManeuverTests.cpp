@@ -37,4 +37,47 @@ bool FKCShipFlightTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCShipThrottleTest, "KithCollateral.Ship.Throttle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCShipThrottleTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("scroll up 10%"), AKCShipPawn::StepThrottle(1.f, 1.f, 0.1f, 3.f), 1.1f);
+	TestEqual(TEXT("big wheel delta is still one notch"), AKCShipPawn::StepThrottle(1.f, 120.f, 0.1f, 3.f), 1.1f);
+	TestEqual(TEXT("never below base"), AKCShipPawn::StepThrottle(1.f, -1.f, 0.1f, 3.f), 1.f);
+	TestEqual(TEXT("caps at 3x"), AKCShipPawn::StepThrottle(2.95f, 1.f, 0.1f, 3.f), 3.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCBoostTankTest, "KithCollateral.Ship.BoostTank",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCBoostTankTest::RunTest(const FString& Parameters)
+{
+	FKCBoostTank Tank;
+	const float Dt = 0.1f;
+	int32 BoostFrames = 0;
+	for (int32 i = 0; i < 50; ++i) // hold boost for 5 s
+	{
+		BoostFrames += Tank.Update(true, Dt) ? 1 : 0;
+	}
+	TestTrue(TEXT("boost lasts ~3 s"), BoostFrames >= 30 && BoostFrames <= 31); // float rounding may add a frame
+	TestTrue(TEXT("empty tank locks out"), Tank.bLockedOut);
+	TestTrue(TEXT("locked tank does not boost"), !Tank.Update(true, Dt));
+
+	FKCBoostTank Refill;
+	Refill.Charge = 0.f;
+	Refill.bLockedOut = true;
+	for (int32 i = 0; i < 29; ++i)
+	{
+		Refill.Update(false, Dt);
+	}
+	TestTrue(TEXT("still locked just before full"), Refill.bLockedOut);
+	Refill.Update(false, Dt);
+	Refill.Update(false, Dt);
+	TestFalse(TEXT("unlocked once refilled in 3 s"), Refill.bLockedOut);
+	TestTrue(TEXT("boost works again"), Refill.Update(true, Dt));
+	return true;
+}
+
 #endif

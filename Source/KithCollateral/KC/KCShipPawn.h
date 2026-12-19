@@ -13,9 +13,51 @@ class UInputAction;
 class UInputMappingContext;
 class ACharacter;
 
+/** Limited boost: drains while used, refills while not; once emptied it stays locked until full again. */
+USTRUCT(BlueprintType)
+struct KITHCOLLATERAL_API FKCBoostTank
+{
+	GENERATED_BODY()
+
+	/** Seconds of boost when full. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boost", meta = (ClampMin = "0.1", Units = "s"))
+	float Capacity = 3.f;
+
+	/** Seconds to refill from empty to full. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boost", meta = (ClampMin = "0.1", Units = "s"))
+	float RefillSeconds = 3.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boost")
+	float Charge = 3.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boost")
+	bool bLockedOut = false;
+
+	/** Advances the tank one frame; returns whether boost is active this frame. */
+	bool Update(bool bWantBoost, float DeltaTime)
+	{
+		const bool bActive = bWantBoost && !bLockedOut && Charge > 0.f;
+		if (bActive)
+		{
+			Charge = FMath::Max(0.f, Charge - DeltaTime);
+			bLockedOut = Charge <= 0.f;
+		}
+		else
+		{
+			Charge = FMath::Min(Capacity, Charge + Capacity / RefillSeconds * DeltaTime);
+			if (Charge >= Capacity)
+			{
+				bLockedOut = false;
+			}
+		}
+		return bActive;
+	}
+};
+
 /**
  * Pilotable ship. Reparent a ship Blueprint to this class: its meshes ride on ShipRoot, a collision box is
- * fitted to their bounds at BeginPlay, and the player boards/leaves with the interact key.
+ * fitted to their bounds at BeginPlay. The player takes the controls at a pilot seat (components tagged PilotSeatTag)
+ * and leaves back to that seat with the same key.
  * Flight is arcade hover: thrust/strafe/lift with drag and a speed cap, mouse turns and pitches, Q/E roll; no gravity.
  * shortcut: keys are FKey settings and input actions are built at runtime; move to input assets when controls are designed.
  */
@@ -30,11 +72,18 @@ public:
 	/** One integration step of the flight model: accelerate, apply drag, clamp speed. Pure so it can be tested. */
 	static FVector StepVelocity(const FVector& Velocity, const FVector& Acceleration, float Drag, float MaxSpeed, float DeltaTime);
 
-	/** Puts the character's controller in the pilot seat. The character rides along hidden. */
-	UFUNCTION(BlueprintCallable, Category = "Ship")
-	bool Board(ACharacter* NewPilot);
+	/** New throttle after one scroll step, clamped to [1, MaxThrottle]. Pure so it can be tested. */
+	static float StepThrottle(float Throttle, float ScrollDelta, float Step, float MaxThrottle);
 
-	/** Returns the pilot to their body beside the ship. */
+	/** Nearest pilot seat within MaxDistance of Location, or null. */
+	UFUNCTION(BlueprintCallable, Category = "Ship")
+	USceneComponent* FindSeatNear(const FVector& Location, float MaxDistance) const;
+
+	/** Sits the character in Seat and gives their controller the ship. The character rides along hidden. */
+	UFUNCTION(BlueprintCallable, Category = "Ship")
+	bool Board(ACharacter* NewPilot, USceneComponent* Seat);
+
+	/** Stands the pilot up beside their seat and returns control of their body. The ship stops and hovers. */
 	UFUNCTION(BlueprintCallable, Category = "Ship")
 	void Disembark();
 
@@ -68,8 +117,28 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight")
 	float Drag = 0.8f;
 
+	/** Highest throttle the scroll wheel reaches, as a multiple of MaxSpeed (1 = base). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight", meta = (ClampMin = "1.0"))
+	float MaxThrottle = 3.f;
+
+	/** Throttle change per scroll notch (0.1 = 10%). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight", meta = (ClampMin = "0.01"))
+	float ThrottleStep = 0.1f;
+
+	/** Boost multiplies the current throttle's speed. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight", meta = (ClampMin = "1.0"))
 	float BoostMultiplier = 2.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight")
+	FKCBoostTank BoostTank;
+
+	/** Components with this tag are pilot seats (on the ship or its child actors). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship")
+	FName PilotSeatTag = TEXT("PilotSeat");
+
+	/** Shows throttle, speed, boost and what the ship bumped into (development builds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship")
+	bool bShowFlightReadout = true;
 
 	/** Degrees of turn per unit of mouse/stick input per frame. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight")
@@ -81,10 +150,6 @@ public:
 	/** Eases roll back to level when no roll input is held (keeps city flying readable). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Flight")
 	bool bAutoLevelRoll = true;
-
-	/** Where the pilot is placed on leaving, in ship space; zero = beside the collision box on the right. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship")
-	FVector ExitOffset = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = "Ship|Keys") FKey ForwardKey = EKeys::W;
 	UPROPERTY(EditAnywhere, Category = "Ship|Keys") FKey BackKey = EKeys::S;
@@ -115,6 +180,8 @@ private:
 	void AddLook(const FInputActionValue& Value) { LookInput += Value.Get<FVector2D>(); }
 	void StartBoost() { bBoosting = true; }
 	void StopBoost() { bBoosting = false; }
+	void ScrollThrottle(const FInputActionValue& Value) { Throttle = StepThrottle(Throttle, Value.Get<float>(), ThrottleStep, MaxThrottle); }
+	void ShowReadout(bool bBoostActive, const AActor* BlockedBy) const;
 
 	UPROPERTY(Transient) TObjectPtr<UInputMappingContext> MappingContext;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> ThrustAction;
@@ -124,12 +191,15 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInputAction> LookAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> BoostAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> ExitAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> ThrottleAction;
 
 	/** Board and leave share a key; ignore a second change while that key is still held. */
 	bool IsSeatChangeCoolingDown() const;
 
 	TWeakObjectPtr<ACharacter> Pilot;
+	TWeakObjectPtr<USceneComponent> PilotSeat;
 	double LastSeatChangeTime = -1000.0;
+	float Throttle = 1.f;
 	FVector Velocity = FVector::ZeroVector;
 	FVector2D LookInput = FVector2D::ZeroVector;
 	float ThrustInput = 0.f;

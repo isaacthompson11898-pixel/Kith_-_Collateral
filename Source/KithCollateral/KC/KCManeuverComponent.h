@@ -33,7 +33,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Maneuver")
 	void ToggleCrouch();
 
-	/** Boards the nearest ship within BoardRange, if any. */
+	/** Takes the controls if a ship's pilot seat is within BoardRange. */
 	UFUNCTION(BlueprintCallable, Category = "Maneuver")
 	bool TryBoardShip();
 
@@ -46,9 +46,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Tuning", meta = (Units = "cm/s"))
 	float CrouchWalkSpeed = 200.f;
 
-	/** How close (to the ship's bounds) the player must be to board. */
+	/** How close to a ship's pilot seat the player must be to take the controls. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Tuning", meta = (Units = "cm"))
-	float BoardRange = 600.f;
+	float BoardRange = 200.f;
 
 	UPROPERTY(EditAnywhere, Category = "Maneuver|Keys")
 	FKey SprintKey = EKeys::LeftShift;
