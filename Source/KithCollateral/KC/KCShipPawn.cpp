@@ -1,8 +1,10 @@
 #include "KC/KCShipPawn.h"
 
 #include "Camera/CameraComponent.h"
-#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/StaticMesh.h"
 #include "Components/ChildActorComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -16,6 +18,7 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 AKCShipPawn::AKCShipPawn()
 {
@@ -24,15 +27,14 @@ AKCShipPawn::AKCShipPawn()
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationRoll = false;
 
+#if WITH_EDITORONLY_DATA
+	// A flying ship leaves its World Partition cell; streaming it out would unload the ship (and its pilot) mid-flight.
+	bIsSpatiallyLoaded = false;
+#endif
+
 	ShipRoot = CreateDefaultSubobject<USceneComponent>(TEXT("ShipRoot"));
 	ShipRoot->SetMobility(EComponentMobility::Movable);
 	RootComponent = ShipRoot;
-
-	// Only a shape for the movement sweep; it never collides itself.
-	CollisionBox = CreateDefaultSubobject<UBoxComponent>(TEXT("CollisionBox"));
-	CollisionBox->SetupAttachment(ShipRoot);
-	CollisionBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	CollisionBox->SetHiddenInGame(true);
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(ShipRoot);
@@ -104,31 +106,85 @@ void AKCShipPawn::BeginPlay()
 		}
 	}
 
-	FitCollisionToMeshes();
+	FitHullParts();
 	BuildInput();
+
+	if (StreamingRangeOverride > 0.f)
+	{
+		// The override is per streaming grid and resets each play session; cover the first few grids.
+		for (int32 Grid = 0; Grid < 4; ++Grid)
+		{
+			UKismetSystemLibrary::ExecuteConsoleCommand(this,
+				FString::Printf(TEXT("wp.Runtime.OverrideRuntimeSpatialHashLoadingRange -grid=%d -range=%.0f"), Grid, StreamingRangeOverride));
+		}
+	}
 	// Chase camera sits behind the nose, not behind the actor's X axis.
 	CameraBoom->SetRelativeRotation(FRotator(0.f, NoseYaw, 0.f));
 }
 
-void AKCShipPawn::FitCollisionToMeshes()
+void AKCShipPawn::FitHullParts()
 {
-	// Local-space bounds of every visible part, so any ship Blueprint gets a sensible sweep box.
-	const FTransform ToLocal = GetActorTransform().Inverse();
-	FBox LocalBounds(ForceInit);
-	TArray<UPrimitiveComponent*> Prims;
-	GetComponents<UPrimitiveComponent>(Prims, /*bIncludeFromChildActors=*/true);
-	for (const UPrimitiveComponent* Prim : Prims)
+	// One box per visible mesh part, oriented with the part, so the ship collides close to its real outline.
+	HullParts.Reset();
+	const FTransform ActorTransform = GetActorTransform();
+	TArray<UStaticMeshComponent*> Meshes;
+	GetComponents<UStaticMeshComponent>(Meshes, /*bIncludeFromChildActors=*/true);
+	for (const UStaticMeshComponent* Mesh : Meshes)
 	{
-		if (Prim != CollisionBox && Prim->IsVisible() && Prim->IsRegistered())
+		if (!Mesh->IsVisible() || !Mesh->GetStaticMesh())
 		{
-			LocalBounds += Prim->Bounds.GetBox().TransformBy(ToLocal);
+			continue;
 		}
+		const FBox MeshBox = Mesh->GetStaticMesh()->GetBoundingBox();
+		const FTransform PartToActor = Mesh->GetComponentTransform().GetRelativeTransform(ActorTransform);
+		const FVector Extent = MeshBox.GetExtent() * PartToActor.GetScale3D().GetAbs();
+		if (Extent.GetMax() < MinHullPartSize)
+		{
+			continue;
+		}
+		HullParts.Add({ FTransform(PartToActor.GetRotation(), PartToActor.TransformPosition(MeshBox.GetCenter())), Extent });
 	}
-	if (LocalBounds.IsValid)
+	// Largest parts first; the cap keeps the per-frame sweep count bounded.
+	HullParts.Sort([](const FHullPart& A, const FHullPart& B) { return A.Extent.X * A.Extent.Y * A.Extent.Z > B.Extent.X * B.Extent.Y * B.Extent.Z; });
+	if (HullParts.Num() > MaxHullParts)
 	{
-		CollisionBox->SetRelativeLocation(LocalBounds.GetCenter());
-		CollisionBox->SetBoxExtent(LocalBounds.GetExtent());
+		HullParts.SetNum(MaxHullParts);
 	}
+}
+
+bool AKCShipPawn::SweepHull(const FVector& Move, FHitResult& OutHit) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCShipMove), false, this);
+	if (Pilot.IsValid())
+	{
+		Params.AddIgnoredActor(Pilot.Get());
+	}
+	TArray<AActor*> Attached;
+	GetAttachedActors(Attached, true, true);
+	Params.AddIgnoredActors(Attached);
+
+	const FTransform ActorTransform = GetActorTransform();
+	bool bBlocked = false;
+	for (const FHullPart& Part : HullParts)
+	{
+		const FTransform World = Part.Local * ActorTransform;
+		const FVector Start = World.GetLocation();
+		FHitResult Hit;
+		// Parts already touching something (e.g. landing gear on the pad) must not trap the ship.
+		if (GetWorld()->SweepSingleByChannel(Hit, Start, Start + Move, World.GetRotation(), ECC_Pawn, FCollisionShape::MakeBox(Part.Extent), Params)
+			&& !Hit.bStartPenetrating && (!bBlocked || Hit.Time < OutHit.Time))
+		{
+			OutHit = Hit;
+			bBlocked = true;
+		}
+#if ENABLE_DRAW_DEBUG
+		if (bDrawHull)
+		{
+			DrawDebugBox(GetWorld(), Start, Part.Extent, World.GetRotation(), FColor::Green, false, -1.f, 0, 4.f);
+		}
+#endif
+	}
+	return bBlocked;
 }
 
 void AKCShipPawn::BuildInput()
@@ -260,23 +316,10 @@ void AKCShipPawn::Tick(float DeltaTime)
 		return;
 	}
 
-	// Sweep the fitted box; slide along whatever it hits.
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCShipMove), false, this);
-	if (Pilot.IsValid())
-	{
-		Params.AddIgnoredActor(Pilot.Get());
-	}
-	TArray<AActor*> Attached;
-	GetAttachedActors(Attached, true, true);
-	Params.AddIgnoredActors(Attached);
-
-	const FVector Start = CollisionBox->GetComponentLocation();
+	// Sweep the hull boxes; slide along whatever they hit first.
 	FHitResult Hit;
-	const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Start, Start + Move, CollisionBox->GetComponentQuat(), ECC_Pawn,
-		FCollisionShape::MakeBox(CollisionBox->GetScaledBoxExtent()), Params);
-	// Starting overlapped (e.g. parked on its landing pad) must not trap the ship.
 	const AActor* BlockedBy = nullptr;
-	if (bHit && !Hit.bStartPenetrating)
+	if (SweepHull(Move, Hit))
 	{
 		Move *= FMath::Max(0.f, Hit.Time - 0.01f);
 		Velocity = FVector::VectorPlaneProject(Velocity, Hit.ImpactNormal);
