@@ -60,7 +60,7 @@ bool FKCBlockoutDetailTest::RunTest(const FString& Parameters)
 	City->Regenerate();
 	TestTrue(TEXT("lots were built"), City->GetBuildingCount() > 5);
 
-	bool bOnGround = true, bInArea = true;
+	bool bOnGround = true, bInArea = true, bProportions = true;
 	const FBox Area(City->GetActorTransform().TransformPosition(FVector(-15000.f, -15000.f, 0.f)) - FVector(25000.f, 25000.f, 0.f),
 		City->GetActorTransform().TransformPosition(FVector(15000.f, 15000.f, 0.f)) + FVector(25000.f, 25000.f, 1e6f));
 	for (UActorComponent* Comp : City->GetComponents())
@@ -76,11 +76,13 @@ bool FKCBlockoutDetailTest::RunTest(const FString& Parameters)
 			Band->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
 			const FBox Box = Band->GetStaticMesh()->GetBoundingBox().TransformBy(Xf);
 			bOnGround &= FMath::IsNearlyEqual(Box.Min.Z, 0.f, 5.f);
+			bProportions &= FMath::IsNearlyEqual(Xf.GetScale3D().X, Xf.GetScale3D().Y, 0.01f);
 			bInArea &= Area.IsInside(Box.GetCenter());
 		}
 	}
 	TestTrue(TEXT("detail buildings stand on the ground"), bOnGround);
 	TestTrue(TEXT("detail buildings sit inside the area"), bInArea);
+	TestTrue(TEXT("detail buildings keep their footprint proportions"), bProportions);
 
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

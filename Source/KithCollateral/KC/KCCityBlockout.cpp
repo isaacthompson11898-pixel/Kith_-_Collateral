@@ -234,31 +234,63 @@ void AKCCityBlockout::Regenerate()
 			continue;
 		}
 
-		// A finished building on some lots: footprint fills the lot, height follows the mesh's own proportions
-		// (capped at twice the box maximum and under any deck); too low to look right and the lot gets a box instead.
+		// A finished building on some lots, scaled uniformly so it keeps its proportions. Each mesh is fitted inside the lot
+		// (quarter-turned if that fits better); among those that stand under the deck overhead and within twice the box
+		// maximum, the ones filling the lot best are favoured. If none fits, the best filler is shortened to fit.
 		if (DetailBuildings.Num() > 0 && Picks.FRand() < DetailBuildingChance)
 		{
-			const int32 Pick = Picks.RandRange(0, DetailBuildings.Num() - 1);
-			if (const UStaticMesh* Mesh = DetailBuildings[Pick])
+			const FVector2D LotSize = Lot.GetSize();
+			const float Free = FMath::Min(MaxHeight * 2.f, FreeHeightAbove(Lot, MaxZ, MaxHeight * 2.f));
+			struct FCandidate { int32 Index; bool bTurn; float Scale; float Fill; float Height; };
+			TArray<FCandidate> Fits;
+			FCandidate Best{ INDEX_NONE, false, 0.f, 0.f, 0.f };
+			for (int32 i = 0; i < DetailBuildings.Num(); ++i)
 			{
-				const FBox Box = Mesh->GetBoundingBox();
-				const FVector Size = Box.GetSize();
-				const FVector2D LotSize = Lot.GetSize();
-				// A quarter turn lines the mesh's long side up with the lot's long side.
-				const bool bTurn = (Size.X >= Size.Y) != (LotSize.X >= LotSize.Y);
-				const FVector2D Fit = LotSize / (bTurn ? FVector2D(Size.Y, Size.X) : FVector2D(Size.X, Size.Y));
-				const float Natural = FMath::Min(Size.Z * FMath::Sqrt(Fit.X * Fit.Y), MaxHeight * 2.f);
-				const float H = FMath::Min(Natural, FreeHeightAbove(Lot, MaxZ, Natural));
-				if (H >= MinHeight)
+				const UStaticMesh* Mesh = DetailBuildings[i];
+				if (!Mesh)
 				{
-					const FVector Scale(bTurn ? Fit.Y : Fit.X, bTurn ? Fit.X : Fit.Y, (H + MaxZ - MinZ) / Size.Z);
-					const FQuat Rot = T.GetRotation() * (bTurn ? FQuat(FVector::UpVector, UE_HALF_PI) : FQuat::Identity);
-					const FVector CenterW = T.TransformPosition(FVector(C, 0.f));
-					const FVector Pivot(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
-					const FVector Location = FVector(CenterW.X, CenterW.Y, MinZ) - Rot.RotateVector(Pivot * Scale);
-					GetDetailBand(Pick)->AddInstance(FTransform(Rot, Location, Scale), /*bWorldSpace=*/true);
 					continue;
 				}
+				const FVector Size = Mesh->GetBoundingBox().GetSize();
+				for (const bool bTurn : { false, true })
+				{
+					const FVector2D Foot = bTurn ? FVector2D(Size.Y, Size.X) : FVector2D(Size.X, Size.Y);
+					const float Scale = FMath::Min(LotSize.X / Foot.X, LotSize.Y / Foot.Y);
+					const FCandidate Cand{ i, bTurn, Scale, Scale * Scale * Foot.X * Foot.Y / (LotSize.X * LotSize.Y), Size.Z * Scale };
+					if (Cand.Fill > Best.Fill)
+					{
+						Best = Cand;
+					}
+					if (Cand.Height >= MinHeight && Cand.Height <= Free)
+					{
+						Fits.Add(Cand);
+					}
+				}
+			}
+			FCandidate Chosen = Best;
+			if (Fits.Num() > 0)
+			{
+				Fits.Sort([](const FCandidate& L, const FCandidate& R) { return L.Fill > R.Fill; });
+				// Variety: any of the fits within reach of the best fill.
+				int32 Good = 1;
+				while (Good < Fits.Num() && Fits[Good].Fill >= Fits[0].Fill * 0.6f)
+				{
+					++Good;
+				}
+				Chosen = Fits[Picks.RandRange(0, Good - 1)];
+			}
+			const float H = FMath::Min(Chosen.Height, Free);
+			if (Chosen.Index != INDEX_NONE && H >= MinHeight)
+			{
+				const FBox Box = DetailBuildings[Chosen.Index]->GetBoundingBox();
+				const FVector Scale(Chosen.Scale, Chosen.Scale, Chosen.Scale * H / Chosen.Height);
+				const FQuat Rot = T.GetRotation() * (Chosen.bTurn ? FQuat(FVector::UpVector, UE_HALF_PI) : FQuat::Identity);
+				const FVector CenterW = T.TransformPosition(FVector(C, 0.f));
+				const FVector Pivot(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+				// Base on the lowest ground under the lot; a ground step is covered by the building's own base.
+				const FVector Location = FVector(CenterW.X, CenterW.Y, MinZ) - Rot.RotateVector(Pivot * Scale);
+				GetDetailBand(Chosen.Index)->AddInstance(FTransform(Rot, Location, Scale), /*bWorldSpace=*/true);
+				continue;
 			}
 		}
 
