@@ -25,6 +25,7 @@ Content/*
 !Content/.gitkeep
 !Content/Maps/
 !Content/Input/
+!Content/KC/
 !Content/__ExternalActors__/
 !Content/__ExternalObjects__/
 Content/__ExternalActors__/*

@@ -111,7 +111,14 @@ void AKCShipPawn::BeginPlay()
 
 	if (StreamingRangeOverride > 0.f)
 	{
-		// The override is per streaming grid and resets each play session; cover the first few grids.
+		// The override is per streaming partition and resets each play session. L_Proto_01 uses a runtime hash set
+		// (partitions named by the level's runtime settings); the indexed form covers spatial-hash levels.
+		// shortcut: console overrides are compiled out of Shipping; set the partition loading range in the level before release.
+		for (const TCHAR* Partition : { TEXT("MainGrid"), TEXT("MainLayer") })
+		{
+			UKismetSystemLibrary::ExecuteConsoleCommand(this,
+				FString::Printf(TEXT("wp.Runtime.OverrideRuntimeLoadingRange -grid=%s -range=%.0f"), Partition, StreamingRangeOverride));
+		}
 		for (int32 Grid = 0; Grid < 4; ++Grid)
 		{
 			UKismetSystemLibrary::ExecuteConsoleCommand(this,

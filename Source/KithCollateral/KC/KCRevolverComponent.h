@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/StaticMeshComponent.h"
@@ -107,6 +107,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Aim", meta = (ClampMin = "0.05", ClampMax = "1.0"))
 	float AimWalkSpeedScale = 0.45f;
 
+	/** Camera pitch (deg) that maps to the aim offset's full up / down pose. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Aim", meta = (Units = "deg", ClampMin = "10"))
+	float AimPitchRange = 90.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Aim", meta = (ClampMin = "1"))
+	float CrosshairSize = 6.f;
+
 	/** How fast the camera eases in and out of the aim view (higher = snappier). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Aim")
 	float AimBlendSpeed = 12.f;
@@ -158,6 +165,10 @@ private:
 	void UnbindInput();
 	void FinishReload();
 	FVector GetMuzzleLocation() const;
+	void ShowCrosshair(bool bShow);
+
+	/** shortcut: raw Slate dot on the game viewport; replace with the HUD widget when UI is designed. */
+	TSharedPtr<class SWidget> Crosshair;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> WeaponInput;

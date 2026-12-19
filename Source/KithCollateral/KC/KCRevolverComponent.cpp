@@ -17,6 +17,10 @@
 #include "TimerManager.h"
 #include "KC/KCAnimVars.h"
 #include "KC/KCManeuverComponent.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Engine/GameViewportClient.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBox.h"
 
 UKCRevolverComponent::UKCRevolverComponent()
 {
@@ -109,6 +113,7 @@ void UKCRevolverComponent::StartAim()
 			Anim->PlaySlotAnimationAsDynamicMontage(AimPose, AimSlot, 0.15f, 0.15f, 1.f, 100000);
 		}
 	}
+	ShowCrosshair(true);
 	SetComponentTickEnabled(true);
 }
 
@@ -138,6 +143,7 @@ void UKCRevolverComponent::StopAim()
 	{
 		Anim->StopSlotAnimation(0.2f, AimSlot);
 	}
+	ShowCrosshair(false);
 	SetComponentTickEnabled(true);
 }
 
@@ -150,7 +156,8 @@ void UKCRevolverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	if (FMath::IsNearlyEqual(AimAlpha, Target, 0.005f))
 	{
 		AimAlpha = Target;
-		SetComponentTickEnabled(false);
+		// Keeps ticking while aiming to follow the camera's pitch.
+		SetComponentTickEnabled(bAiming);
 	}
 
 	if (Boom.IsValid())
@@ -162,8 +169,40 @@ void UKCRevolverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	{
 		Camera->SetFieldOfView(FMath::Lerp(HipFieldOfView, AimFieldOfView, AimAlpha));
 	}
-	// Drives the anim BP's upper-body layered blend.
+	// Drives the anim BP's upper-body layered blend and the aim offset (AimPitch -1 = down, 1 = up; yaw comes from the body turning to the camera).
 	KCAnimVars::SetFloat(GetOwner(), TEXT("AimWeight"), AimAlpha);
+	if (const APawn* Pawn = Cast<APawn>(GetOwner()))
+	{
+		const float Pitch = FRotator::NormalizeAxis(Pawn->GetBaseAimRotation().Pitch);
+		KCAnimVars::SetFloat(GetOwner(), TEXT("AimPitch"), FMath::Clamp(Pitch / AimPitchRange, -1.f, 1.f));
+	}
+}
+
+void UKCRevolverComponent::ShowCrosshair(bool bShow)
+{
+	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	if (!Viewport)
+	{
+		return;
+	}
+	if (bShow && !Crosshair.IsValid())
+	{
+		// Corner radius beyond half the size keeps it a circle at any CrosshairSize.
+		static const FSlateRoundedBoxBrush Dot(FLinearColor::White, 1000.f);
+		Crosshair = SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center).Visibility(EVisibility::HitTestInvisible)
+			[
+				SNew(SBox).WidthOverride(CrosshairSize).HeightOverride(CrosshairSize)
+				[
+					SNew(SImage).Image(&Dot)
+				]
+			];
+		Viewport->AddViewportWidgetContent(Crosshair.ToSharedRef(), 100);
+	}
+	else if (!bShow && Crosshair.IsValid())
+	{
+		Viewport->RemoveViewportWidgetContent(Crosshair.ToSharedRef());
+		Crosshair.Reset();
+	}
 }
 
 void UKCRevolverComponent::HandleControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)
@@ -214,6 +253,8 @@ void UKCRevolverComponent::BindInput(APlayerController* PC)
 
 void UKCRevolverComponent::UnbindInput()
 {
+	// Leaving the body (boarding a ship) drops the aim stance and its crosshair.
+	StopAim();
 	APlayerController* PC = BoundController.Get();
 	if (PC && WeaponInput)
 	{
