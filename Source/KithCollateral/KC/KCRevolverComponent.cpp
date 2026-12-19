@@ -187,13 +187,13 @@ void UKCRevolverComponent::ShowCrosshair(bool bShow)
 	}
 	if (bShow && !Crosshair.IsValid())
 	{
-		// Corner radius beyond half the size keeps it a circle at any CrosshairSize.
-		static const FSlateRoundedBoxBrush Dot(FLinearColor::White, 1000.f);
+		// Radius of exactly half the size: a larger radius makes Slate draw nothing.
+		CrosshairBrush = MakeShared<FSlateRoundedBoxBrush>(FLinearColor::White, CrosshairSize * 0.5f);
 		Crosshair = SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center).Visibility(EVisibility::HitTestInvisible)
 			[
 				SNew(SBox).WidthOverride(CrosshairSize).HeightOverride(CrosshairSize)
 				[
-					SNew(SImage).Image(&Dot)
+					SNew(SImage).Image(CrosshairBrush.Get())
 				]
 			];
 		Viewport->AddViewportWidgetContent(Crosshair.ToSharedRef(), 100);

@@ -169,6 +169,7 @@ private:
 
 	/** shortcut: raw Slate dot on the game viewport; replace with the HUD widget when UI is designed. */
 	TSharedPtr<class SWidget> Crosshair;
+	TSharedPtr<struct FSlateBrush> CrosshairBrush;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> WeaponInput;
