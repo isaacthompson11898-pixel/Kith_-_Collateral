@@ -1,7 +1,11 @@
 #include "KC/KCRevolverComponent.h"
 
+#include "Animation/AnimInstance.h"
+#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PrimitiveComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "DrawDebugHelpers.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -14,7 +18,9 @@
 
 UKCRevolverComponent::UKCRevolverComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	// Ticks only while the aim camera is blending.
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetGenerateOverlapEvents(false);
 	CastShadow = true;
@@ -31,6 +37,25 @@ void UKCRevolverComponent::BeginPlay()
 		{
 			AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, HandSocket);
 		}
+		if (const UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+		{
+			HipWalkSpeed = Movement->MaxWalkSpeed;
+			bHipOrientToMovement = Movement->bOrientRotationToMovement;
+			bHipUseControllerDesiredRotation = Movement->bUseControllerDesiredRotation;
+		}
+	}
+
+	// The aim view blends the owner's own boom and camera, whatever the Blueprint set them to.
+	Boom = GetOwner()->FindComponentByClass<USpringArmComponent>();
+	Camera = GetOwner()->FindComponentByClass<UCameraComponent>();
+	if (Boom.IsValid())
+	{
+		HipArmLength = Boom->TargetArmLength;
+		HipSocketOffset = Boom->SocketOffset;
+	}
+	if (Camera.IsValid())
+	{
+		HipFieldOfView = Camera->FieldOfView;
 	}
 
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
@@ -49,6 +74,77 @@ void UKCRevolverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		World->GetTimerManager().ClearTimer(ReloadTimer);
 	}
 	Super::EndPlay(EndPlayReason);
+}
+
+void UKCRevolverComponent::StartAim()
+{
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (bAiming || !Character)
+	{
+		return;
+	}
+	bAiming = true;
+
+	// Face where the camera looks so shots leave the gun toward the crosshair.
+	if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+	{
+		Movement->bOrientRotationToMovement = false;
+		Movement->bUseControllerDesiredRotation = true;
+		Movement->MaxWalkSpeed = HipWalkSpeed * AimWalkSpeedScale;
+	}
+	if (AimPose)
+	{
+		if (UAnimInstance* Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+		{
+			Anim->PlaySlotAnimationAsDynamicMontage(AimPose, AimSlot, 0.15f, 0.15f, 1.f, 100000);
+		}
+	}
+	SetComponentTickEnabled(true);
+}
+
+void UKCRevolverComponent::StopAim()
+{
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!bAiming || !Character)
+	{
+		return;
+	}
+	bAiming = false;
+
+	if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+	{
+		Movement->bOrientRotationToMovement = bHipOrientToMovement;
+		Movement->bUseControllerDesiredRotation = bHipUseControllerDesiredRotation;
+		Movement->MaxWalkSpeed = HipWalkSpeed;
+	}
+	if (UAnimInstance* Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+	{
+		Anim->StopSlotAnimation(0.2f, AimSlot);
+	}
+	SetComponentTickEnabled(true);
+}
+
+void UKCRevolverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	const float Target = bAiming ? 1.f : 0.f;
+	AimAlpha = FMath::FInterpTo(AimAlpha, Target, DeltaTime, AimBlendSpeed);
+	if (FMath::IsNearlyEqual(AimAlpha, Target, 0.005f))
+	{
+		AimAlpha = Target;
+		SetComponentTickEnabled(false);
+	}
+
+	if (Boom.IsValid())
+	{
+		Boom->TargetArmLength = FMath::Lerp(HipArmLength, AimArmLength, AimAlpha);
+		Boom->SocketOffset = FMath::Lerp(HipSocketOffset, AimSocketOffset, AimAlpha);
+	}
+	if (Camera.IsValid())
+	{
+		Camera->SetFieldOfView(FMath::Lerp(HipFieldOfView, AimFieldOfView, AimAlpha));
+	}
 }
 
 void UKCRevolverComponent::HandleControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)
@@ -85,6 +181,13 @@ void UKCRevolverComponent::BindInput(APlayerController* PC)
 	if (ReloadAction)
 	{
 		WeaponInput->BindAction(ReloadAction, ETriggerEvent::Started, this, &UKCRevolverComponent::StartReload);
+	}
+	if (AimAction)
+	{
+		// Hold to aim.
+		WeaponInput->BindAction(AimAction, ETriggerEvent::Started, this, &UKCRevolverComponent::StartAim);
+		WeaponInput->BindAction(AimAction, ETriggerEvent::Completed, this, &UKCRevolverComponent::StopAim);
+		WeaponInput->BindAction(AimAction, ETriggerEvent::Canceled, this, &UKCRevolverComponent::StopAim);
 	}
 	PC->PushInputComponent(WeaponInput);
 	BoundController = PC;

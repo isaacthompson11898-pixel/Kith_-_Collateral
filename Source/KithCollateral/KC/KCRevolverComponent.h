@@ -8,6 +8,9 @@ class UInputAction;
 class UInputMappingContext;
 class UEnhancedInputComponent;
 class USoundBase;
+class UAnimSequenceBase;
+class USpringArmComponent;
+class UCameraComponent;
 
 /** Six-round cylinder. Pure logic so it can be tested without a world. */
 USTRUCT(BlueprintType)
@@ -51,6 +54,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	int32 GetRoundsLeft() const { return Magazine.Rounds; }
 
+	/** Aim stance: face the camera direction, slow down, pull the camera over the shoulder, raise the gun. */
+	UFUNCTION(BlueprintCallable, Category = "Weapon|Aim")
+	void StartAim();
+
+	UFUNCTION(BlueprintCallable, Category = "Weapon|Aim")
+	void StopAim();
+
+	UFUNCTION(BlueprintPure, Category = "Weapon|Aim")
+	bool IsAiming() const { return bAiming; }
+
 	UPROPERTY(BlueprintAssignable, Category = "Weapon")
 	FKCOnRevolverFired OnFired;
 
@@ -68,7 +81,35 @@ public:
 	TObjectPtr<UInputAction> ReloadAction;
 
 	UPROPERTY(EditAnywhere, Category = "Weapon|Input")
+	TObjectPtr<UInputAction> AimAction;
+
+	UPROPERTY(EditAnywhere, Category = "Weapon|Input")
 	TObjectPtr<UInputMappingContext> WeaponMappingContext;
+
+	/** Looped on AimSlot while aiming. shortcut: full-body slot, so legs hold the pose while walking; move to an upper-body layered blend in the anim BP when locomotion is built. */
+	UPROPERTY(EditAnywhere, Category = "Weapon|Aim")
+	TObjectPtr<UAnimSequenceBase> AimPose;
+
+	UPROPERTY(EditAnywhere, Category = "Weapon|Aim")
+	FName AimSlot = TEXT("DefaultSlot");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Aim", meta = (Units = "cm"))
+	float AimArmLength = 160.f;
+
+	/** Over-the-shoulder offset of the camera boom while aiming. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Aim")
+	FVector AimSocketOffset = FVector(0.f, 55.f, 60.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Aim", meta = (Units = "deg"))
+	float AimFieldOfView = 70.f;
+
+	/** Fraction of normal walk speed while aiming. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Aim", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float AimWalkSpeedScale = 0.45f;
+
+	/** How fast the camera eases in and out of the aim view (higher = snappier). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Aim")
+	float AimBlendSpeed = 12.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Tuning")
 	FKCMagazine Magazine;
@@ -107,6 +148,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
 	UFUNCTION()
@@ -124,4 +166,16 @@ private:
 	FTimerHandle ReloadTimer;
 	double LastFireTime = -1000.0;
 	bool bReloading = false;
+
+	// Aim stance: hip values captured at BeginPlay, blended by AimAlpha (0 = hip, 1 = aim).
+	TWeakObjectPtr<USpringArmComponent> Boom;
+	TWeakObjectPtr<UCameraComponent> Camera;
+	float HipArmLength = 0.f;
+	FVector HipSocketOffset = FVector::ZeroVector;
+	float HipFieldOfView = 90.f;
+	float HipWalkSpeed = 0.f;
+	bool bHipOrientToMovement = true;
+	bool bHipUseControllerDesiredRotation = false;
+	float AimAlpha = 0.f;
+	bool bAiming = false;
 };
