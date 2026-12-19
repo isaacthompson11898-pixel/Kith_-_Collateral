@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "KCTrafficDirector.generated.h"
 
+class AKCShipPawn;
+
 /**
  * Ambient air traffic. At BeginPlay it collects every static mesh actor whose mesh name contains one of
  * MeshNameContains, lifts each from where it's parked to an altitude band, and flies it round its own looping route.
@@ -60,6 +62,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Traffic")
 	int32 GetFlyingCount() const { return Vehicles.Num(); }
 
+	/** Nearest traffic vehicle (flying or parked, not already taken) whose bounds are within Range of Location. */
+	UFUNCTION(BlueprintCallable, Category = "Traffic")
+	AActor* FindVehicleNear(const FVector& Location, float Range) const;
+
+	/** Takes Vehicle out of traffic and wraps it in a pilotable ship shell (VehiclePawnClass) that the player can board. */
+	UFUNCTION(BlueprintCallable, Category = "Traffic")
+	AKCShipPawn* MakePilotable(AActor* Vehicle);
+
+	/** Pawn class wrapped around a vehicle when the player takes it (flight tuning lives there). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic")
+	TSubclassOf<AKCShipPawn> VehiclePawnClass;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
@@ -82,7 +96,10 @@ private:
 	/** On failure, OutWhy says which step failed (for the log). */
 	bool BuildRoute(FVehicle& Vehicle, float Radius, FRandomStream& Stream, FString& OutWhy) const;
 
+	float NoseYawFor(const AActor* Vehicle) const;
+
 	TArray<FVehicle> Vehicles;
+	/** Every traffic vehicle found at BeginPlay, flying or parked (also the route sweep's ignore list). */
 	TArray<TWeakObjectPtr<AActor>> IgnoreActors;
 	FBox Area;
 };

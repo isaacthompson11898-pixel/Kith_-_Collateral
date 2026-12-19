@@ -89,6 +89,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ship")
 	bool CanBeBoarded() const { return !Pilot.IsValid() && !IsSeatChangeCoolingDown(); }
 
+	/** True when Location is within Range of the hull (only for ships boardable from anywhere). */
+	UFUNCTION(BlueprintPure, Category = "Ship")
+	bool IsNearHull(const FVector& Location, float Range) const;
+
+	/** Re-fits the hull boxes (and, with bCameraFromSize, the chase camera) to the meshes on the ship and any actors attached to it. */
+	UFUNCTION(BlueprintCallable, Category = "Ship")
+	void RefitHull();
+
+	/** For vehicles without seats: board from anywhere near the hull; leaving stands the pilot on the roof. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship")
+	bool bBoardAnywhere = false;
+
+	/** Sets the chase camera's distance and height from the hull size (small vehicles get a closer camera). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship")
+	bool bCameraFromSize = false;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship")
 	TObjectPtr<USceneComponent> ShipRoot;
 
@@ -198,6 +214,7 @@ private:
 		FVector Extent;     // half-size, already scaled
 	};
 	TArray<FHullPart> HullParts;
+	FBox HullBoundsLocal = FBox(ForceInit);
 	void SetThrust(const FInputActionValue& Value) { ThrustInput = Value.Get<float>(); }
 	void SetStrafe(const FInputActionValue& Value) { StrafeInput = Value.Get<float>(); }
 	void SetLift(const FInputActionValue& Value) { LiftInput = Value.Get<float>(); }

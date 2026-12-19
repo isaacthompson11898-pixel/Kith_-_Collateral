@@ -5,11 +5,13 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "KC/KCCityBlockout.h"
+#include "KC/KCShipPawn.h"
 
 AKCTrafficDirector::AKCTrafficDirector()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	VehiclePawnClass = AKCShipPawn::StaticClass();
 #if WITH_EDITORONLY_DATA
 	bIsSpatiallyLoaded = false;
 #endif
@@ -138,12 +140,65 @@ void AKCTrafficDirector::BeginPlay()
 		}
 		// Big ships cruise slower than cars.
 		V.Speed = FMath::GetMappedRangeValueClamped(FVector2D(300.f, 1500.f), FVector2D(SmallVehicleSpeed, LargeVehicleSpeed), Radius) * Stream.FRandRange(0.85f, 1.15f);
-		const float* Nose = MeshNoseYaw.Find(Actor->GetStaticMeshComponent()->GetStaticMesh()->GetFName());
-		V.NoseYaw = Nose ? *Nose : 0.f;
+		V.NoseYaw = NoseYawFor(Actor);
 		Actor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
 		Vehicles.Add(V);
 	}
 	UE_LOG(LogTemp, Display, TEXT("KC traffic: %d of %d vehicles flying"), Vehicles.Num(), Found.Num());
+}
+
+float AKCTrafficDirector::NoseYawFor(const AActor* Vehicle) const
+{
+	const UStaticMeshComponent* Mesh = Vehicle ? Vehicle->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+	const float* Nose = Mesh && Mesh->GetStaticMesh() ? MeshNoseYaw.Find(Mesh->GetStaticMesh()->GetFName()) : nullptr;
+	return Nose ? *Nose : 0.f;
+}
+
+AActor* AKCTrafficDirector::FindVehicleNear(const FVector& Location, float Range) const
+{
+	AActor* Best = nullptr;
+	float BestDistSq = FMath::Square(Range);
+	for (const TWeakObjectPtr<AActor>& Weak : IgnoreActors)
+	{
+		AActor* Vehicle = Weak.Get();
+		// Already wrapped in a pilot shell: the shell itself is boarded instead.
+		if (!Vehicle || Vehicle->GetAttachParentActor())
+		{
+			continue;
+		}
+		FVector Origin, Extent;
+		Vehicle->GetActorBounds(false, Origin, Extent);
+		const float DistSq = FBox(Origin - Extent, Origin + Extent).ComputeSquaredDistanceToPoint(Location);
+		if (DistSq <= BestDistSq)
+		{
+			Best = Vehicle;
+			BestDistSq = DistSq;
+		}
+	}
+	return Best;
+}
+
+AKCShipPawn* AKCTrafficDirector::MakePilotable(AActor* Vehicle)
+{
+	if (!Vehicle || !VehiclePawnClass || Vehicle->GetAttachParentActor())
+	{
+		return nullptr;
+	}
+	// Out of traffic for good: from now on the player (or nobody) flies it.
+	Vehicles.RemoveAll([Vehicle](const FVehicle& V) { return V.Actor.Get() == Vehicle; });
+	Vehicle->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+
+	// Position and rotation only: a scaled vehicle must not scale the shell (camera, hull fit, flight frame).
+	const FTransform ShellTransform(Vehicle->GetActorQuat(), Vehicle->GetActorLocation());
+	AKCShipPawn* Shell = GetWorld()->SpawnActorDeferred<AKCShipPawn>(VehiclePawnClass, ShellTransform);
+	Shell->NoseYaw = NoseYawFor(Vehicle);
+	Shell->bBoardAnywhere = true;
+	Shell->bCameraFromSize = true;
+	Shell->StreamingRangeOverride = 0.f; // the level's own ship already set it
+	Shell->FinishSpawning(ShellTransform);
+	Vehicle->AttachToComponent(Shell->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+	Shell->RefitHull();
+	return Shell;
 }
 
 void AKCTrafficDirector::Tick(float DeltaTime)
