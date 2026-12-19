@@ -19,15 +19,23 @@ Build/
 *.crdownload
 **/__pycache__/
 
-# Third-party content: not committed, re-acquire per ASSETS.md
-Content/Characters/
-Content/ThirdPerson/
-Content/LevelPrototyping/
-Content/HouseKit/
-Content/Fab/
-Content/__ExternalActors__/ThirdPerson/
-Content/__ExternalActors__/HouseKit/
-Content/__ExternalObjects__/HouseKit/
+# Content is allowlisted: third-party packs (template, Fab, marketplace) stay out, see ASSETS.md.
+# Give a project-owned Content folder a ! rule here.
+Content/*
+!Content/.gitkeep
+!Content/Maps/
+!Content/Input/
+!Content/__ExternalActors__/
+!Content/__ExternalObjects__/
+Content/__ExternalActors__/*
+Content/__ExternalObjects__/*
+!Content/__ExternalActors__/Maps/
+!Content/__ExternalObjects__/Maps/
+
+# Third-party plugins (Fab, MetaHuman); give a project plugin a ! rule
+Plugins/*
+
+# Third Person template input assets
 Content/Input/Touch/
 Content/Input/IMC_Default.uasset
 Content/Input/IMC_MouseLook.uasset

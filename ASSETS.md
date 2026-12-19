@@ -1,18 +1,13 @@
 # Third-party assets
 
-These are **not in git** (see `.gitignore`). Add them to a fresh clone before opening the project, keeping the folder paths below; project maps and Blueprints reference them by path.
+Third-party content is **not in git**. `.gitignore` allowlists `Content/`, so only project-owned folders (`Maps`, our `Input` assets, the maps' external actors/objects) are tracked, and any new pack dropped into `Content/` or `Plugins/` is ignored automatically. Add these to a fresh clone before opening the project, keeping the paths; maps and Blueprints reference them by path.
 
-| Folder | Source | How to get it |
+| Path | Source | How to get it |
 |---|---|---|
-| `Content/Characters/Mannequins`, `Content/ThirdPerson`, `Content/LevelPrototyping`, `Content/Input` (IA_Jump/Look/MouseLook/Move, IMC_Default, IMC_MouseLook, Touch/) | UE 5.8 Third Person template (Epic) | Content Browser → **Add → Add Feature or Content Pack → Blueprint → Third Person** |
-| `Content/HouseKit` | TODO: source | TODO |
-| `Content/Fab/Heavy_Tactical_Sci-Fi_Revolver_—_Game-Ready_3D_Prop` | Fab | Search Fab for "Heavy Tactical Sci-Fi Revolver", Add to Project |
-| `Content/Fab/M9_Bayonet_Tactical_Knife_FREE` | Fab | Search Fab for "M9 Bayonet Tactical Knife" |
-| `Content/Fab/MP9_CAD_Model` | Fab | Search Fab for "MP9 CAD Model" |
-| `Content/Fab/SKS_Rifle___High_Poly` | Fab | Search Fab for "SKS Rifle High Poly" |
-| `Content/Fab/Tactical_Weapon_Attachments_Starter_Pack__5_Low-Poly_PBR_Assets_` | Fab | Search Fab for "Tactical Weapon Attachments Starter Pack" |
-| `Content/Fab/Tec-9_Pistol_-_High_Poly` | Fab | Search Fab for "Tec-9 Pistol High Poly" |
+| `Content/Characters/Mannequins`, `Content/ThirdPerson`, `Content/LevelPrototyping`, template files in `Content/Input` (IA_Jump/Look/MouseLook/Move, IMC_Default, IMC_MouseLook, Touch/) | UE 5.8 Third Person template (Epic) | Content Browser → **Add → Add Feature or Content Pack → Blueprint → Third Person** |
+| `Content/Fab/*` (Heavy Tactical Sci-Fi Revolver, M9 Bayonet Tactical Knife, MP9 CAD Model, SKS Rifle High Poly, Tactical Weapon Attachments Starter Pack, Tec-9 Pistol High Poly) | Fab | Search Fab by name → Add to Project |
+| `Content/HouseKit` | TODO | TODO |
+| `Content/AutoFootsteps`, `Bunker`, `Cyberpunk_City`, `Evil_planet`, `FREE_SciFi_Drone-72e157c6`, `FreeAnimationLibrary`, `JustBStudios`, `MagmaSciFiPistol`, `Megastructure_Fallen_City`, `Megastructure_Scifi_World`, `ModSciInteriors`, `ModSci_EngiProps`, `ModSci_Engineer`, `Modular_Scifi_Mechanic_Base`, `Modular_Sewer_Kit`, `MotoInteractionAnims`, `ParagonTwinblast`, `ROCKY_SAND_PACK`, `Robot_scout_R_21`, `Sci_Fi_city`, `Scifi_Knife`, `Singapore_Canal`, `SoulCity`, `Space_Terminal`, `assassin_pistol`, `kb3d_missiontominerva` | Fab / Epic (TODO: confirm per pack) | Search Fab by pack name → Add to Project |
+| `Plugins/MetaHumanCrowdSample_5.8`, `Plugins/Narrativ…`, `Plugins/TitanCli…` | Fab / Epic | Install from Fab into the project |
 
-Project-owned content that **is** committed: `Content/Maps` (L_Proto + its external actors/objects), `Content/Input/IMC_Weapon`, `IA_Fire`, `IA_Reload`.
-
-When you add a new third-party pack: add its folder to `.gitignore` and a row here.
+When a project-owned folder is added under `Content/` or `Plugins/`, give it a `!` rule in `.gitignore`. When a new pack is added, add a row here.
