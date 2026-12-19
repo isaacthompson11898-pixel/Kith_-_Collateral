@@ -15,31 +15,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
-
-namespace
-{
-	/** Writes the aim blend into the anim BP's "AimWeight" variable, which drives its upper-body layered blend. */
-	void PushAimWeight(const AActor* Owner, float Weight)
-	{
-		const ACharacter* Character = Cast<ACharacter>(Owner);
-		UAnimInstance* Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
-		if (!Anim)
-		{
-			return;
-		}
-		static const FName AimWeightName(TEXT("AimWeight"));
-		FProperty* Prop = Anim->GetClass()->FindPropertyByName(AimWeightName);
-		// Blueprint "Float" variables are doubles in UE5; accept either.
-		if (FDoubleProperty* AsDouble = CastField<FDoubleProperty>(Prop))
-		{
-			AsDouble->SetPropertyValue_InContainer(Anim, Weight);
-		}
-		else if (FFloatProperty* AsFloat = CastField<FFloatProperty>(Prop))
-		{
-			AsFloat->SetPropertyValue_InContainer(Anim, Weight);
-		}
-	}
-}
+#include "KC/KCAnimVars.h"
+#include "KC/KCManeuverComponent.h"
 
 UKCRevolverComponent::UKCRevolverComponent()
 {
@@ -115,7 +92,15 @@ void UKCRevolverComponent::StartAim()
 	{
 		Movement->bOrientRotationToMovement = false;
 		Movement->bUseControllerDesiredRotation = true;
-		Movement->MaxWalkSpeed = HipWalkSpeed * AimWalkSpeedScale;
+		// With a maneuver component, it owns walk speed (sprint, crouch, aim); otherwise scale it here.
+		if (UKCManeuverComponent* Maneuver = Character->FindComponentByClass<UKCManeuverComponent>())
+		{
+			Maneuver->RefreshSpeed();
+		}
+		else
+		{
+			Movement->MaxWalkSpeed = HipWalkSpeed * AimWalkSpeedScale;
+		}
 	}
 	if (AimPose)
 	{
@@ -140,7 +125,14 @@ void UKCRevolverComponent::StopAim()
 	{
 		Movement->bOrientRotationToMovement = bHipOrientToMovement;
 		Movement->bUseControllerDesiredRotation = bHipUseControllerDesiredRotation;
-		Movement->MaxWalkSpeed = HipWalkSpeed;
+		if (UKCManeuverComponent* Maneuver = Character->FindComponentByClass<UKCManeuverComponent>())
+		{
+			Maneuver->RefreshSpeed();
+		}
+		else
+		{
+			Movement->MaxWalkSpeed = HipWalkSpeed;
+		}
 	}
 	if (UAnimInstance* Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
 	{
@@ -170,7 +162,8 @@ void UKCRevolverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	{
 		Camera->SetFieldOfView(FMath::Lerp(HipFieldOfView, AimFieldOfView, AimAlpha));
 	}
-	PushAimWeight(GetOwner(), AimAlpha);
+	// Drives the anim BP's upper-body layered blend.
+	KCAnimVars::SetFloat(GetOwner(), TEXT("AimWeight"), AimAlpha);
 }
 
 void UKCRevolverComponent::HandleControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)
