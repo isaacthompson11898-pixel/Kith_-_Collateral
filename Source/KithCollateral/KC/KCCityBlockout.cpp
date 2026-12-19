@@ -93,18 +93,25 @@ TArray<FBox2D> AKCCityBlockout::ComputeLots(const FVector2D& InAreaExtent, const
 	return Lots;
 }
 
+namespace
+{
+	UHierarchicalInstancedStaticMeshComponent* MakeBand(AActor* Owner, const FString& Name)
+	{
+		UHierarchicalInstancedStaticMeshComponent* Band = NewObject<UHierarchicalInstancedStaticMeshComponent>(Owner, *Name, RF_Transactional);
+		Band->SetupAttachment(Owner->GetRootComponent());
+		Band->SetMobility(EComponentMobility::Static);
+		Band->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		Band->RegisterComponent();
+		Owner->AddInstanceComponent(Band);
+		return Band;
+	}
+}
+
 UHierarchicalInstancedStaticMeshComponent* AKCCityBlockout::GetBand(int32 Index)
 {
 	while (Bands.Num() <= Index)
 	{
-		UHierarchicalInstancedStaticMeshComponent* Band = NewObject<UHierarchicalInstancedStaticMeshComponent>(
-			this, *FString::Printf(TEXT("Band%d"), Bands.Num()), RF_Transactional);
-		Band->SetupAttachment(RootComponent);
-		Band->SetMobility(EComponentMobility::Static);
-		Band->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-		Band->RegisterComponent();
-		AddInstanceComponent(Band);
-		Bands.Add(Band);
+		Bands.Add(MakeBand(this, FString::Printf(TEXT("Band%d"), Bands.Num())));
 	}
 	UHierarchicalInstancedStaticMeshComponent* Band = Bands[Index];
 	Band->SetStaticMesh(BuildingMesh);
@@ -115,12 +122,26 @@ UHierarchicalInstancedStaticMeshComponent* AKCCityBlockout::GetBand(int32 Index)
 	return Band;
 }
 
+UHierarchicalInstancedStaticMeshComponent* AKCCityBlockout::GetDetailBand(int32 Index)
+{
+	while (DetailBands.Num() <= Index)
+	{
+		DetailBands.Add(MakeBand(this, FString::Printf(TEXT("Detail%d"), DetailBands.Num())));
+	}
+	UHierarchicalInstancedStaticMeshComponent* Band = DetailBands[Index];
+	Band->SetStaticMesh(DetailBuildings[Index]);
+	return Band;
+}
+
 int32 AKCCityBlockout::GetBuildingCount() const
 {
 	int32 Count = 0;
-	for (const UHierarchicalInstancedStaticMeshComponent* Band : Bands)
+	for (const TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>>* List : { &Bands, &DetailBands })
 	{
-		Count += Band ? Band->GetInstanceCount() : 0;
+		for (const UHierarchicalInstancedStaticMeshComponent* Band : *List)
+		{
+			Count += Band ? Band->GetInstanceCount() : 0;
+		}
 	}
 	return Count;
 }
@@ -128,12 +149,15 @@ int32 AKCCityBlockout::GetBuildingCount() const
 void AKCCityBlockout::Clear()
 {
 	Modify();
-	for (UHierarchicalInstancedStaticMeshComponent* Band : Bands)
+	for (TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>>* List : { &Bands, &DetailBands })
 	{
-		if (Band)
+		for (UHierarchicalInstancedStaticMeshComponent* Band : *List)
 		{
-			Band->Modify();
-			Band->ClearInstances();
+			if (Band)
+			{
+				Band->Modify();
+				Band->ClearInstances();
+			}
 		}
 	}
 }
@@ -184,6 +208,7 @@ void AKCCityBlockout::Regenerate()
 	const FVector MeshSize = MeshBox.GetSize();
 	const int32 NumBands = FMath::Max(1, Materials.Num());
 	FRandomStream Heights(Seed + 7919);
+	FRandomStream Picks(Seed + 104729);
 
 	for (const FBox2D& Lot : ComputeLots(AreaExtent, Layout, Seed))
 	{
@@ -207,6 +232,34 @@ void AKCCityBlockout::Regenerate()
 		if (!bAllGround || MaxZ - MinZ > MaxGroundStep)
 		{
 			continue;
+		}
+
+		// A finished building on some lots: footprint fills the lot, height follows the mesh's own proportions
+		// (capped at twice the box maximum and under any deck); too low to look right and the lot gets a box instead.
+		if (DetailBuildings.Num() > 0 && Picks.FRand() < DetailBuildingChance)
+		{
+			const int32 Pick = Picks.RandRange(0, DetailBuildings.Num() - 1);
+			if (const UStaticMesh* Mesh = DetailBuildings[Pick])
+			{
+				const FBox Box = Mesh->GetBoundingBox();
+				const FVector Size = Box.GetSize();
+				const FVector2D LotSize = Lot.GetSize();
+				// A quarter turn lines the mesh's long side up with the lot's long side.
+				const bool bTurn = (Size.X >= Size.Y) != (LotSize.X >= LotSize.Y);
+				const FVector2D Fit = LotSize / (bTurn ? FVector2D(Size.Y, Size.X) : FVector2D(Size.X, Size.Y));
+				const float Natural = FMath::Min(Size.Z * FMath::Sqrt(Fit.X * Fit.Y), MaxHeight * 2.f);
+				const float H = FMath::Min(Natural, FreeHeightAbove(Lot, MaxZ, Natural));
+				if (H >= MinHeight)
+				{
+					const FVector Scale(bTurn ? Fit.Y : Fit.X, bTurn ? Fit.X : Fit.Y, (H + MaxZ - MinZ) / Size.Z);
+					const FQuat Rot = T.GetRotation() * (bTurn ? FQuat(FVector::UpVector, UE_HALF_PI) : FQuat::Identity);
+					const FVector CenterW = T.TransformPosition(FVector(C, 0.f));
+					const FVector Pivot(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+					const FVector Location = FVector(CenterW.X, CenterW.Y, MinZ) - Rot.RotateVector(Pivot * Scale);
+					GetDetailBand(Pick)->AddInstance(FTransform(Rot, Location, Scale), /*bWorldSpace=*/true);
+					continue;
+				}
+			}
 		}
 
 		// Mostly mid-rise with the odd tower.

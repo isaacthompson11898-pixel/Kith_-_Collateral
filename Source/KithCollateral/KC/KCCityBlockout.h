@@ -94,6 +94,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blockout")
 	TArray<TObjectPtr<UMaterialInterface>> Materials;
 
+	/** Finished building meshes (e.g. Cyberpunk_City background buildings) placed on some lots instead of a box. Scaled to the lot
+	 *  footprint and kept close to their own proportions, so towers stay towers; a lot too low for one (deck overhead) gets a box. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blockout")
+	TArray<TObjectPtr<UStaticMesh>> DetailBuildings;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blockout", meta = (ClampMin = "0", ClampMax = "1"))
+	float DetailBuildingChance = 0.5f;
+
 	UFUNCTION(BlueprintPure, Category = "Blockout")
 	int32 GetBuildingCount() const;
 
@@ -102,8 +110,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Blockout")
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Bands;
 
+	/** One instanced component per DetailBuildings mesh. */
+	UPROPERTY(VisibleAnywhere, Category = "Blockout")
+	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> DetailBands;
+
 private:
 	UHierarchicalInstancedStaticMeshComponent* GetBand(int32 Index);
+	UHierarchicalInstancedStaticMeshComponent* GetDetailBand(int32 Index);
 	bool FindGround(const FVector& WorldXY, float& OutZ) const;
 	float FreeHeightAbove(const FBox2D& LocalLot, float GroundZ, float WantHeight) const;
 };
