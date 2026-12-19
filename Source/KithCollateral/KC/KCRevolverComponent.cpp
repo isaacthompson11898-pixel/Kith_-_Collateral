@@ -16,6 +16,31 @@
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
+namespace
+{
+	/** Writes the aim blend into the anim BP's "AimWeight" variable, which drives its upper-body layered blend. */
+	void PushAimWeight(const AActor* Owner, float Weight)
+	{
+		const ACharacter* Character = Cast<ACharacter>(Owner);
+		UAnimInstance* Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+		if (!Anim)
+		{
+			return;
+		}
+		static const FName AimWeightName(TEXT("AimWeight"));
+		FProperty* Prop = Anim->GetClass()->FindPropertyByName(AimWeightName);
+		// Blueprint "Float" variables are doubles in UE5; accept either.
+		if (FDoubleProperty* AsDouble = CastField<FDoubleProperty>(Prop))
+		{
+			AsDouble->SetPropertyValue_InContainer(Anim, Weight);
+		}
+		else if (FFloatProperty* AsFloat = CastField<FFloatProperty>(Prop))
+		{
+			AsFloat->SetPropertyValue_InContainer(Anim, Weight);
+		}
+	}
+}
+
 UKCRevolverComponent::UKCRevolverComponent()
 {
 	// Ticks only while the aim camera is blending.
@@ -145,6 +170,7 @@ void UKCRevolverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	{
 		Camera->SetFieldOfView(FMath::Lerp(HipFieldOfView, AimFieldOfView, AimAlpha));
 	}
+	PushAimWeight(GetOwner(), AimAlpha);
 }
 
 void UKCRevolverComponent::HandleControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)
