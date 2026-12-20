@@ -645,7 +645,7 @@ private:
 	bool BuildShape(const FBox2D& Plot, float BaseZ, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere, float Footprint,
 		FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	/** Builds one plot (world XY box) with the given meshes and limits; false if nothing fitted. */
-	bool BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere, float Footprint,
+	bool BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere, float Footprint,
 		FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	void BuildServiceYard(const FBox2D& Yard, float BaseZ, float HeightCap, const FKCDistrictProfile& Rules, int32 Seed,
 		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
@@ -654,6 +654,11 @@ private:
 		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	void DressStreet(const FBox2D& Lot, const FBox2D& Inner, float BaseZ, float HeightCap, const FKCDistrictProfile& Rules,
 		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
+	/** Doors on both long faces at every walkable level (LotLevels) the building reaches, and signs stacked up its faces. */
+	void DressFaces(TConstArrayView<FBox> Solids, const FKCDistrictProfile& Rules,
+		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
+	/** Walkable levels of the lot being built: the street and any decks over it. */
+	TArray<float, TInlineAllocator<3>> LotLevels;
 	bool IsExcluded(const FBox2D& WorldLot) const;
 	/** Rail runs underground in the core and under the hand-built city. */
 	bool IsUnderground(const FVector2D& Point, float Reach) const;

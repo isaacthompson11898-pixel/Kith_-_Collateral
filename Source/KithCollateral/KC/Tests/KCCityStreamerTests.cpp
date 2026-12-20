@@ -976,4 +976,68 @@ bool FKCStreamerDetailTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerDoorsTest, "KithCollateral.Streamer.Doors",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerDoorsTest::RunTest(const FString& Parameters)
+{
+	// Every lot a terrace, every terrace building rising from the street through the deck (two street levels).
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
+	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
+	Streamer->LoadRadius = 200000.f;
+	Streamer->DeckPiece = Cube;
+	Streamer->bEnableDetails = true;
+	Streamer->DetailRadius = 300000.f;
+	Streamer->Zoning.TerraceShare = 1.f;
+	Streamer->Zoning.TerraceFadeEnd = 3000000.f;
+	Streamer->Zoning.UpperShare = 0.f;
+	Streamer->Zoning.TopTowerShare = Streamer->Zoning.TopParkShare = Streamer->Zoning.TopArenaShare = Streamer->Zoning.TopMarketShare = Streamer->Zoning.TopIndustrialShare = 0.f;
+	Streamer->Zoning.TwoLevelShare = 1.f;
+	Streamer->Zoning.RampShare = 0.f;
+	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena, EKCDistrict::Undercity })
+	{
+		Streamer->Districts.Add(D).bBuild = false;
+	}
+	FKCDistrictProfile& Housing = Streamer->Districts.Add(EKCDistrict::Residential);
+	Housing.Buildings = { Cylinder };
+	Housing.MaxHeight = 3000.f;
+	Housing.Entrance.Mesh = Cone;
+	World->BeginPlay();
+	Streamer->UpdateAround(FVector(900000.f, 0.f, 0.f), 0.f, 0);
+
+	int32 StreetDoors = 0, DeckDoors = 0, Floating = 0;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		for (int32 i = 0; Part && Part->GetStaticMesh() == Cone && i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			const FBox Box = Cone->GetBoundingBox().TransformBy(Xf);
+			const FKCDistrictCell Cell = Streamer->CellAt(FVector2D(Box.GetCenter()));
+			const bool bStreet = FMath::IsNearlyEqual(Box.Min.Z, Streamer->GroundZ + 2.f, 1.0);
+			const bool bDeck = Cell.bTerrace && FMath::IsNearlyEqual(Box.Min.Z, Streamer->GroundZ + Cell.DeckHeight + 2.f, 1.0);
+			StreetDoors += bStreet;
+			DeckDoors += bDeck;
+			Floating += !bStreet && !bDeck;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("doors at street %d, at deck %d, elsewhere %d"), StreetDoors, DeckDoors, Floating));
+	TestTrue(TEXT("buildings have street doors"), StreetDoors > 10);
+	TestTrue(TEXT("buildings rising through a deck have doors on the deck too"), DeckDoors > 10);
+	// A door on a lot's corner can sit just over a district edge and be judged against the neighbour's deck height.
+	TestTrue(TEXT("every door stands on a walkable level"), Floating <= (StreetDoors + DeckDoors) / 30);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif

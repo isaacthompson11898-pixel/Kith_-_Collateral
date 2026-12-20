@@ -734,11 +734,21 @@ bool AKCCityStreamer::BuildShape(const FBox2D& Plot, float BaseZ, const FKCDistr
 	if (Into.bDetailed)
 	{
 		DressShape(Parts, Ground, Limit, Rules, ByMesh, Into);
+		// Upright boxes are walls a door or sign can stand against (round and prism walls would leave them floating).
+		TArray<FBox, TInlineAllocator<8>> Solids;
+		for (const FKCShapePart& Part : Parts)
+		{
+			if (Part.Primitive == FKCShapePart::Box && FMath::IsNearlyZero(Part.Pitch) && FMath::IsNearlyZero(FMath::Fmod(Part.Yaw, 180.f)))
+			{
+				Solids.Emplace(Ground + Part.Center - Part.Size * 0.5, Ground + Part.Center + Part.Size * 0.5);
+			}
+		}
+		DressFaces(Solids, Rules, ByMesh, Into);
 	}
 	return true;
 }
 
-bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere,
+bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere,
 	float Footprint, FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
 {
 	const FVector Ground(Plot.GetCenter(), BaseZ);
@@ -756,8 +766,128 @@ bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView
 		Part = TakeComponent(Mesh);
 		Into.Parts.Add(Part);
 	}
-	Part->AddInstance(PlotRelative * FTransform(Ground), /*bWorldSpace=*/true);
+	const FTransform Placed = PlotRelative * FTransform(Ground);
+	Part->AddInstance(Placed, /*bWorldSpace=*/true);
+	if (Into.bDetailed)
+	{
+		const FBox Solid = Mesh->GetBoundingBox().TransformBy(Placed);
+		DressFaces(MakeArrayView(&Solid, 1), Rules, ByMesh, Into);
+	}
 	return true;
+}
+
+void AKCCityStreamer::DressFaces(TConstArrayView<FBox> Solids, const FKCDistrictProfile& Rules,
+	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	constexpr int32 MaxSigns = 10;
+	constexpr float SignStep = 700.f, BladeDepth = 260.f, FlatDepth = 180.f;
+	if (Solids.IsEmpty())
+	{
+		return;
+	}
+	FBox All(ForceInit);
+	for (const FBox& S : Solids)
+	{
+		All += S;
+	}
+	// Own picks, so dressing never reshuffles the buildings (they must match at both detail levels).
+	FRandomStream Picks(HashCombine(GetTypeHash(FVector2D(All.GetCenter())), WorldSeed + 313));
+	TArray<FBox, TInlineAllocator<24>> Taken;
+	// Spec against the Side face of Solids[Own] (bit 0 -X, 1 +X, 2 -Y, 3 +Y), back on the wall, bottom at Bottom.
+	auto Mount = [&](const FKCCityAttachment& Spec, int32 Own, int32 Side, float Bottom, float AlongOffset, float MaxDepth)
+	{
+		if (!Spec.Mesh)
+		{
+			return false;
+		}
+		const FBox& Wall = Solids[Own];
+		const int32 Axis = Side / 2, Along = 1 - Axis;
+		FVector Normal = FVector::ZeroVector;
+		Normal[Axis] = Side % 2 ? 1.f : -1.f;
+		const FQuat Facing = Normal.Rotation().Quaternion();
+		const FQuat Orient(FVector::UpVector, FMath::DegreesToRadians(Spec.Yaw));
+		const FBox Aligned = Spec.Mesh->GetBoundingBox().TransformBy(FTransform(Orient));
+		const FVector Size = Aligned.GetSize();
+		if (Size.ContainsNaN() || Size.Z <= 0.f || Size.X > MaxDepth || Size.Y + FMath::Abs(AlongOffset) * 2.f + 100.f > Wall.GetSize()[Along])
+		{
+			return false;
+		}
+		FVector Anchor = Wall.GetCenter() + Normal * 3.f;
+		Anchor[Axis] = (Side % 2 ? Wall.Max[Axis] : Wall.Min[Axis]) + Normal[Axis] * 3.f;
+		Anchor[Along] += AlongOffset;
+		Anchor.Z = Bottom;
+		const FVector Pivot(Aligned.Min.X, Aligned.GetCenter().Y, Aligned.Min.Z);
+		const FTransform Transform(Facing * Orient, Anchor - Facing.RotateVector(Pivot));
+		const FBox Occupied = Spec.Mesh->GetBoundingBox().TransformBy(Transform);
+		for (int32 i = 0; i < Solids.Num(); ++i)
+		{
+			if (i != Own && Occupied.Intersect(Solids[i].ExpandBy(-1.f)))
+			{
+				return false;
+			}
+		}
+		if (Taken.ContainsByPredicate([&Occupied](const FBox& T) { return T.Intersect(Occupied); }))
+		{
+			return false;
+		}
+		AddDetail(Spec.Mesh, Transform, ByMesh, Into);
+		Taken.Add(Occupied);
+		return true;
+	};
+	// The wall furthest out on Side among the solids standing at Level with at least Above of height over it.
+	auto Outermost = [&](int32 Side, float Level, float Above)
+	{
+		int32 Best = INDEX_NONE;
+		for (int32 i = 0; i < Solids.Num(); ++i)
+		{
+			const FBox& S = Solids[i];
+			if (S.Min.Z > Level + 1.f || S.Max.Z < Level + Above)
+			{
+				continue;
+			}
+			const int32 Axis = Side / 2;
+			const bool bFurther = Best == INDEX_NONE || (Side % 2 ? S.Max[Axis] > Solids[Best].Max[Axis] : S.Min[Axis] < Solids[Best].Min[Axis]);
+			Best = bFurther ? i : Best;
+		}
+		return Best;
+	};
+	int32 Signs = 0;
+	for (int32 L = 0; L < LotLevels.Num(); ++L)
+	{
+		const float Level = LotLevels[L];
+		// Signs stop short of the next deck up (and its slab).
+		const float Ceiling = L + 1 < LotLevels.Num() ? LotLevels[L + 1] - UpperDeckThickness - 100.f : All.Max.Z - 30.f;
+		// Every walkable level the building stands on or rises through gets a door on both long faces.
+		for (const int32 Side : { 2, 3 })
+		{
+			const int32 Own = Outermost(Side, Level, 400.f);
+			if (Own != INDEX_NONE)
+			{
+				Mount(Rules.Entrance, Own, Side, Level + 2.f, 0.f, FlatDepth);
+			}
+		}
+		// Signs stacked up every face above the doors, alternating either side, as blades sticking out or flat on the wall.
+		for (int32 Side = 0; Side < 4 && !Rules.Signs.IsEmpty(); ++Side)
+		{
+			const int32 Own = Outermost(Side, Level, 900.f);
+			if (Own == INDEX_NONE)
+			{
+				continue;
+			}
+			const float FaceWidth = Solids[Own].GetSize()[1 - Side / 2];
+			for (int32 K = 0; K < 3 && Signs < MaxSigns; ++K)
+			{
+				const FKCCityAttachment& Spec = Rules.Signs[Picks.RandRange(0, Rules.Signs.Num() - 1)];
+				const float Bottom = Level + 450.f + K * SignStep;
+				const float Height = Spec.Mesh ? Spec.Mesh->GetBoundingBox().GetSize().Z : 0.f;
+				if (Bottom + Height > FMath::Min(Ceiling, Solids[Own].Max.Z - 30.f))
+				{
+					break;
+				}
+				Signs += Mount(Spec, Own, Side, Bottom, FaceWidth * (K % 2 ? 0.3f : -0.3f), BladeDepth);
+			}
+		}
+	}
 }
 
 void AKCCityStreamer::BuildServiceYard(const FBox2D& Yard, float BaseZ, float HeightCap, const FKCDistrictProfile& Rules, int32 Seed,
@@ -885,14 +1015,7 @@ void AKCCityStreamer::DressShape(TConstArrayView<FKCShapePart> Parts, const FVec
 				MountedBounds.Add(Occupied);
 				++Mounted;
 			};
-			if (Side == 2 && FMath::IsNearlyEqual(Wall.Min.Z, Ground.Z, 1.f))
-			{
-				Mount(Rules.Entrance, Ground.Z + 12.f, 0.f);
-			}
-			if (!Rules.Signs.IsEmpty() && Side % 2 == 0)
-			{
-				Mount(Rules.Signs[Picks.RandRange(0, Rules.Signs.Num() - 1)], Wall.Min.Z + 420.f, 0.f);
-			}
+			// Entrances and signs: DressFaces, shared with pack buildings.
 			if (!Rules.WallDetails.IsEmpty())
 			{
 				for (float Offset : { -0.3f, 0.3f })
@@ -1139,7 +1262,7 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile, bool bDetailed)
 			}
 			const bool bShape = Rules.ShapeShare > 0.f && Rules.Shapes.Num() > 0 && Picks.FRand() < Rules.ShapeShare;
 			const bool bUp = bShape ? BuildShape(BuildingPlot, BaseZ, Rules, Cap, MinHere, Footprint, Picks, ByMesh, Loaded)
-				: BuildPlot(BuildingPlot, BaseZ, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
+				: BuildPlot(BuildingPlot, BaseZ, Meshes, Rules, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
 			Built += bUp;
 			if (bUp && Footprints)
 			{
@@ -1292,6 +1415,17 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile, bool bDetailed)
 	for (const FLotPlan& Plan : Plans)
 	{
 		const FKCDistrictCell& Cell = Plan.Cell;
+		// Walkable levels on this lot: the street, and each deck over it (doors go on every one a building reaches).
+		LotLevels.Reset();
+		LotLevels.Add(GroundZ);
+		if (Cell.bTerrace)
+		{
+			LotLevels.Add(GroundZ + Cell.DeckHeight);
+		}
+		if (Cell.bUpper && Plan.Upper.bIsValid)
+		{
+			LotLevels.Add(GroundZ + Cell.UpperDeckHeight);
+		}
 		const FBox2D& Lot = Plan.Lot;
 		const FKCDistrictProfile& Rules = RulesFor(Cell.Ground);
 		// Metropolis falloff: fewer, lower, smaller buildings away from the centre. Every roll here is drawn before any
