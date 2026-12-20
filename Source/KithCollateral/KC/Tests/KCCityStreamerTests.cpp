@@ -407,15 +407,27 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 {
 	FKCZoning Zone;
 	// Low-city housing raised: undercity below, deck 10-20 storeys up, a top district chosen by its roll.
-	const FKCDistrictCell Raised = AKCCityStreamer::ChooseCell(0.3f, 0.9f, 0.9f, 0.f, 0.f, 0.5f, Zone);
+	const FKCDistrictCell Raised = AKCCityStreamer::ChooseCell(0.3f, 300000.f, 0.9f, 0.9f, 0.f, 0.f, 0.5f, Zone);
 	TestTrue(TEXT("low-city cell can be a terrace"), Raised.bTerrace && Raised.Ground == EKCDistrict::Undercity);
 	TestTrue(TEXT("deck inside the skyline band"), Raised.DeckHeight >= Zone.TerraceMinHeight && Raised.DeckHeight <= Zone.TerraceMaxHeight);
-	TestEqual(TEXT("lowest top roll is a park"), Raised.Top, EKCDistrict::Park);
-	TestEqual(TEXT("highest top roll is housing"), AKCCityStreamer::ChooseCell(0.3f, 0.9f, 0.9f, 0.f, 0.99f, 0.5f, Zone).Top, EKCDistrict::Residential);
-	TestFalse(TEXT("core is never terraced"), AKCCityStreamer::ChooseCell(0.f, 0.9f, 0.9f, 0.f, 0.f, 0.5f, Zone).bTerrace);
-	TestFalse(TEXT("outer belt is never terraced"), AKCCityStreamer::ChooseCell(0.9f, 0.9f, 0.9f, 0.f, 0.f, 0.5f, Zone).bTerrace);
-	TestFalse(TEXT("parks are never terraced"), AKCCityStreamer::ChooseCell(0.3f, 0.01f, 0.9f, 0.f, 0.f, 0.5f, Zone).bTerrace);
-	TestFalse(TEXT("roll above the share stays on the ground"), AKCCityStreamer::ChooseCell(0.3f, 0.9f, 0.9f, 0.99f, 0.f, 0.5f, Zone).bTerrace);
+	TestEqual(TEXT("lowest top roll is towers (tall skyline)"), Raised.Top, EKCDistrict::Core);
+	TestEqual(TEXT("highest top roll is housing"), AKCCityStreamer::ChooseCell(0.3f, 300000.f, 0.9f, 0.9f, 0.f, 0.99f, 0.5f, Zone).Top, EKCDistrict::Residential);
+	TestFalse(TEXT("core is never terraced"), AKCCityStreamer::ChooseCell(0.f, 100000.f, 0.9f, 0.9f, 0.f, 0.f, 0.5f, Zone).bTerrace);
+	TestFalse(TEXT("parks are never terraced"), AKCCityStreamer::ChooseCell(0.3f, 300000.f, 0.01f, 0.9f, 0.f, 0.f, 0.5f, Zone).bTerrace);
+	TestFalse(TEXT("roll above the share stays on the ground"), AKCCityStreamer::ChooseCell(0.3f, 300000.f, 0.9f, 0.9f, 0.95f, 0.f, 0.5f, Zone).bTerrace);
+	TestFalse(TEXT("no terraces 15 km out"), AKCCityStreamer::ChooseCell(0.8f, Zone.TerraceFadeEnd, 0.9f, 0.9f, 0.01f, 0.f, 0.5f, Zone).bTerrace);
+	// Share fades with distance: a middling roll terraces near the core but not two-thirds of the way out.
+	TestTrue(TEXT("most of the lower city near the core"), AKCCityStreamer::ChooseCell(0.2f, Zone.TerraceFadeStart, 0.9f, 0.9f, 0.8f, 0.f, 0.5f, Zone).bTerrace);
+	TestFalse(TEXT("thinner further out"), AKCCityStreamer::ChooseCell(0.6f, 1150000.f, 0.9f, 0.9f, 0.8f, 0.f, 0.5f, Zone).bTerrace);
+
+	// Main streets: corridors every 1 km stay open; boxes reaching in are cut back to the corridor edge.
+	const FBox2D Across(FVector2D(97000.f, 20000.f), FVector2D(105000.f, 30000.f));
+	const FBox2D Cut = AKCCityStreamer::ClipToMainStreets(Across, Zone);
+	// Most of the box is past the line, so it keeps that side and starts at the corridor's far edge.
+	TestTrue(TEXT("cut back to the corridor edge"), FMath::IsNearlyEqual(Cut.Min.X, 100000.0 + Zone.MainStreetWidth * 0.5, 1.0) && FMath::IsNearlyEqual(Cut.Max.X, 105000.0, 1.0));
+	TestFalse(TEXT("a box inside a corridor is dropped"), AKCCityStreamer::ClipToMainStreets(FBox2D(FVector2D(99000.f, 20000.f), FVector2D(101000.f, 30000.f)), Zone).bIsValid);
+	const FBox2D Clear(FVector2D(20000.f, 20000.f), FVector2D(60000.f, 60000.f));
+	TestTrue(TEXT("away from main streets nothing changes"), AKCCityStreamer::ClipToMainStreets(Clear, Zone) == Clear);
 
 	// Ramps: walkable slopes from the ground to the deck, inside the plot, the top landing at deck height.
 	for (const FVector2D Plot : { FVector2D(6000.f, 3000.f), FVector2D(2500.f, 7000.f), FVector2D(3000.f, 3000.f) })
@@ -463,7 +475,8 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	Streamer->LoadRadius = 300000.f;
 	Streamer->DeckPiece = Cube;
 	Streamer->Zoning.TerraceShare = 1.f;
-	Streamer->Zoning.TopParkShare = Streamer->Zoning.TopArenaShare = Streamer->Zoning.TopMarketShare = Streamer->Zoning.TopIndustrialShare = 0.f;
+	Streamer->Zoning.TerraceFadeEnd = 3000000.f;
+	Streamer->Zoning.TopTowerShare = Streamer->Zoning.TopParkShare = Streamer->Zoning.TopArenaShare = Streamer->Zoning.TopMarketShare = Streamer->Zoning.TopIndustrialShare = 0.f;
 	Streamer->Zoning.TwoLevelShare = 0.3f;
 	Streamer->Zoning.RampShare = 0.f;
 	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena })
@@ -480,7 +493,7 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	World->BeginPlay();
 	Streamer->UpdateAround(FVector(900000.f, 0.f, 0.f), 0.f, 0);
 
-	int32 Decks = 0, Below = 0, OnDeck = 0, Through = 0, Wrong = 0;
+	int32 Decks = 0, Below = 0, OnDeck = 0, Through = 0, Wrong = 0, InCorridor = 0;
 	for (const UActorComponent* Comp : Streamer->GetComponents())
 	{
 		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
@@ -489,6 +502,12 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 			FTransform Xf;
 			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
 			const FBox Box = Part->GetStaticMesh()->GetBoundingBox().TransformBy(Xf);
+			// Nothing reaches into a main-street corridor.
+			for (int32 Axis = 0; Axis < 2; ++Axis)
+			{
+				const float Line = FMath::RoundToFloat(Box.GetCenter()[Axis] / Streamer->Zoning.MainStreetSpacing) * Streamer->Zoning.MainStreetSpacing;
+				InCorridor += Box.Max[Axis] > Line - Streamer->Zoning.MainStreetWidth * 0.5f + 1.f && Box.Min[Axis] < Line + Streamer->Zoning.MainStreetWidth * 0.5f - 1.f;
+			}
 			const FKCDistrictCell Cell = Streamer->CellAt(FVector2D(Box.GetCenter()));
 			if (!Cell.bTerrace)
 			{
@@ -525,6 +544,7 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("undercity packed below the decks"), Below > 10);
 	TestTrue(TEXT("buildings stand on the decks"), OnDeck > 10);
 	TestTrue(TEXT("some buildings rise through the deck"), Through > 0);
+	TestEqual(TEXT("main-street corridors stay open"), InCorridor, 0);
 	// A plot at a lot's corner can sit just over a district edge and be judged against the neighbour's deck height.
 	TestTrue(TEXT("nothing cuts through a deck by accident"), Wrong <= (Decks + Below + OnDeck + Through) / 30);
 	GEngine->DestroyWorldContext(World);

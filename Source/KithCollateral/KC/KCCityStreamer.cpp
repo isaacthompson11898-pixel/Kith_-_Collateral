@@ -238,25 +238,32 @@ FKCDistrictCell AKCCityStreamer::CellAt(const FVector2D& Point) const
 	const float RollDeck = Rolls.FRand();
 	float Out, Chance;
 	EvaluateFalloff(BestCenter, Out, Chance);
-	return ChooseCell(Out, RollUse, RollMix, RollTerrace, RollTop, RollDeck, Zoning);
+	return ChooseCell(Out, FVector2D::Distance(BestCenter, CityCenter), RollUse, RollMix, RollTerrace, RollTop, RollDeck, Zoning);
 }
 
-FKCDistrictCell AKCCityStreamer::ChooseCell(float Outskirts, float RollUse, float RollMix, float RollTerrace, float RollTop, float RollDeck, const FKCZoning& Zone)
+FKCDistrictCell AKCCityStreamer::ChooseCell(float Outskirts, float DistanceFromCenter, float RollUse, float RollMix, float RollTerrace,
+	float RollTop, float RollDeck, const FKCZoning& Zone)
 {
 	FKCDistrictCell Cell;
 	Cell.Ground = ChooseDistrict(Outskirts, RollUse, RollMix, Zone);
-	// Terraces rise over the low city's housing, slums and markets: never the core, parks, arenas or the outer belt.
-	const bool bLowCity = Outskirts >= Zone.CoreUntil && Outskirts < Zone.IndustrialFrom
+	// Terraces rise over housing, slums and markets (never the core, parks, arenas or industry), most of them next to
+	// the core, thinning out to none at TerraceFadeEnd.
+	const bool bEligible = Outskirts >= Zone.CoreUntil
 		&& (Cell.Ground == EKCDistrict::Residential || Cell.Ground == EKCDistrict::Slum || Cell.Ground == EKCDistrict::Market);
-	if (!bLowCity || RollTerrace >= Zone.TerraceShare)
+	const float Share = Zone.TerraceShare * (1.f - FMath::SmoothStep(Zone.TerraceFadeStart, FMath::Max(Zone.TerraceFadeEnd, Zone.TerraceFadeStart + 1.f), DistanceFromCenter));
+	if (!bEligible || RollTerrace >= Share)
 	{
 		return Cell;
 	}
 	Cell.bTerrace = true;
 	Cell.Ground = EKCDistrict::Undercity;
 	Cell.DeckHeight = FMath::Lerp(Zone.TerraceMinHeight, Zone.TerraceMaxHeight, RollDeck);
-	float Edge = Zone.TopParkShare;
+	float Edge = Zone.TopTowerShare;
 	if (RollTop < Edge)
+	{
+		Cell.Top = EKCDistrict::Core;
+	}
+	else if (RollTop < (Edge += Zone.TopParkShare))
 	{
 		Cell.Top = EKCDistrict::Park;
 	}
@@ -489,6 +496,42 @@ bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView
 	return true;
 }
 
+FBox2D AKCCityStreamer::ClipToMainStreets(const FBox2D& Box, const FKCZoning& Zone)
+{
+	if (Zone.MainStreetSpacing <= 0.f || Zone.MainStreetWidth <= 0.f)
+	{
+		return Box;
+	}
+	FBox2D Out = Box;
+	const float Half = Zone.MainStreetWidth * 0.5f;
+	// Per axis: the corridor lines next to the box; each one cuts back the side that reaches into it.
+	for (int32 Axis = 0; Axis < 2; ++Axis)
+	{
+		const float Lo = Box.Min[Axis], Hi = Box.Max[Axis], Mid = (Lo + Hi) * 0.5f;
+		for (int32 K = FMath::FloorToInt((Lo - Half) / Zone.MainStreetSpacing); K <= FMath::CeilToInt((Hi + Half) / Zone.MainStreetSpacing); ++K)
+		{
+			const float Line = K * Zone.MainStreetSpacing;
+			if (Line - Half >= Hi || Line + Half <= Lo)
+			{
+				continue;
+			}
+			if (Line <= Mid)
+			{
+				Out.Min[Axis] = FMath::Max(Out.Min[Axis], Line + Half);
+			}
+			else
+			{
+				Out.Max[Axis] = FMath::Min(Out.Max[Axis], Line - Half);
+			}
+		}
+	}
+	if (Out.Min.X >= Out.Max.X || Out.Min.Y >= Out.Max.Y)
+	{
+		return FBox2D(ForceInit);
+	}
+	return Out;
+}
+
 void AKCCityStreamer::PlaceParts(TConstArrayView<FKCShapePart> Parts, const FVector& Origin, UStaticMesh* Mesh,
 	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
 {
@@ -585,18 +628,21 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 
 	for (const FBox2D& Local : AKCCityBlockout::ComputeLots(Half, Layout, Seed))
 	{
-		const FBox2D Lot(Local.Min + Center, Local.Max + Center);
-		const FKCDistrictCell Cell = CellAt(Lot.GetCenter());
+		const FBox2D Unclipped(Local.Min + Center, Local.Max + Center);
+		const FKCDistrictCell Cell = CellAt(Unclipped.GetCenter());
 		const FKCDistrictProfile& Rules = RulesFor(Cell.Ground);
 		// Metropolis falloff: fewer, lower, smaller buildings away from the centre. Every roll here is drawn before any
 		// skip so a tile's random sequence never depends on what else is in the level.
 		float Out, Chance;
-		EvaluateFalloff(Lot.GetCenter(), Out, Chance);
+		EvaluateFalloff(Unclipped.GetCenter(), Out, Chance);
 		const bool bBuild = Picks.FRand() < Chance * Rules.Density;
 		const float Cap = FMath::Lerp(MaxHeight, EdgeMaxHeight, Out);
+		// Main streets stay open: the lot gives up whatever reaches into a corridor (all of it if it's inside one).
+		const FBox2D Lot = ClipToMainStreets(Unclipped, Zoning);
+		const bool bOnMainStreet = !Lot.bIsValid || Lot.GetSize().GetMin() < 1000.f;
 		if (!Cell.bTerrace)
 		{
-			if (bBuild && Rules.bBuild && !IsExcluded(Lot))
+			if (bBuild && Rules.bBuild && !bOnMainStreet && !IsExcluded(Lot))
 			{
 				BuildLayer(Lot, Rules, GroundZ, FMath::Min(Cap, Rules.MaxHeight), Out, true);
 			}
@@ -609,12 +655,13 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 		const bool bTwoLevel = Picks.FRand() < Zoning.TwoLevelShare;
 		const bool bTopBuild = Picks.FRand() < Chance * Top.Density;
 		const bool bRamp = Picks.FRand() < Zoning.RampShare;
-		if (IsExcluded(Lot))
+		if (bOnMainStreet || IsExcluded(Lot))
 		{
 			continue;
 		}
 		const float DeckTop = GroundZ + Cell.DeckHeight;
-		const FBox2D DeckArea = Lot.ExpandBy(Layout.Pavement + Layout.StreetWidth * 0.5f);
+		// The deck spans the side streets but stops at the main streets' corridors.
+		const FBox2D DeckArea = ClipToMainStreets(Lot.ExpandBy(Layout.Pavement + Layout.StreetWidth * 0.5f), Zoning);
 		if (bRamp)
 		{
 			// The deck rings the lot (the margins over the streets) and the lot itself is the stairwell.

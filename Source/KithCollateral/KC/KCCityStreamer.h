@@ -138,10 +138,26 @@ struct KITHCOLLATERAL_API FKCZoning
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
 	float IndustrialShare = 0.55f;
 
-	/** Share of low-city districts (residential, slum, market) raised into terraces: a deck over the district with
-	 *  an undercity below and a new district on top. */
+	/** Share of housing, slum and market districts raised into terraces next to the core (a deck over the district with
+	 *  an undercity below and a new district on top). Parks and arenas stay on the ground, so ~0.9 terraces ~80% of the low city. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
-	float TerraceShare = 0.35f;
+	float TerraceShare = 0.9f;
+
+	/** Terraces thin out with distance from the city centre: full share out to here... */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (Units = "cm"))
+	float TerraceFadeStart = 400000.f;
+
+	/** ...and none from here on. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (Units = "cm"))
+	float TerraceFadeEnd = 1500000.f;
+
+	/** Main streets: open corridors every MainStreetSpacing in X and Y (on tile edges), MainStreetWidth wide. Nothing is
+	 *  built in them and terrace decks stop at their edges, leaving long canyons open to the sky between terraces. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Main streets", meta = (Units = "cm"))
+	float MainStreetSpacing = 100000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Main streets", meta = (Units = "cm"))
+	float MainStreetWidth = 6000.f;
 
 	/** Deck height range: 10 to 20 storeys, so terraces sit inside the skyline rather than above it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (Units = "cm"))
@@ -152,24 +168,28 @@ struct KITHCOLLATERAL_API FKCZoning
 
 	/** Share of terrace plots with one building rising from the ground through the deck (two street levels, Chongqing-style). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
-	float TwoLevelShare = 0.15f;
+	float TwoLevelShare = 0.2f;
 
 	/** Share of terrace plots given a switchback ramp from the street up to the deck, so the terraces can be walked onto. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
 	float RampShare = 0.06f;
 
-	/** What's on top of a terrace: shares of parks (leisure), arenas (sport), markets and manufacturing; the rest residential. */
+	/** What's on top of a terrace: shares of towers (core district: keeps the skyline tall), parks (leisure), arenas (sport),
+	 *  markets and manufacturing; the rest residential. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
-	float TopParkShare = 0.2f;
+	float TopTowerShare = 0.3f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
-	float TopArenaShare = 0.08f;
+	float TopParkShare = 0.12f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
-	float TopMarketShare = 0.2f;
+	float TopArenaShare = 0.05f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
-	float TopIndustrialShare = 0.15f;
+	float TopMarketShare = 0.13f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float TopIndustrialShare = 0.1f;
 };
 
 /** One district cell: its ground district and, if terraced, the deck and what's on top. */
@@ -245,7 +265,11 @@ public:
 	static EKCDistrict ChooseDistrict(float Outskirts, float RollUse, float RollMix, const FKCZoning& Zoning);
 
 	/** Raises a ground district into a terrace (undercity below, Top district on a deck DeckHeight up) from the cell's fixed rolls. Pure so it can be tested. */
-	static FKCDistrictCell ChooseCell(float Outskirts, float RollUse, float RollMix, float RollTerrace, float RollTop, float RollDeck, const FKCZoning& Zoning);
+	static FKCDistrictCell ChooseCell(float Outskirts, float DistanceFromCenter, float RollUse, float RollMix, float RollTerrace, float RollTop,
+		float RollDeck, const FKCZoning& Zoning);
+
+	/** Box clipped back to the edges of any main-street corridor it reaches into (empty if it lies inside one). Pure so it can be tested. */
+	static FBox2D ClipToMainStreets(const FBox2D& Box, const FKCZoning& Zoning);
 
 	/** The district cell at world XY Point (nearest district cell centre). */
 	UFUNCTION(BlueprintPure, Category = "City Streamer|Zoning")
