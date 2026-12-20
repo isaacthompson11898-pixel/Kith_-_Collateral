@@ -947,6 +947,15 @@ bool FKCStreamerDetailTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("every lamp is on a pavement"), OnPavement, Lamps.Num());
 	TestEqual(TEXT("no building stands on the pavement"), OnTheWalk, 0);
 
+	// Real lights on the nearest lamps only: capped, and none beyond reach.
+	Near->UpdateLampLights(View);
+	const int32 InReach = Lamps.FilterByPredicate([&](const FBox& L) { return FVector::Dist(L.GetCenter(), View) < Near->LampLightRadius - 600.f; }).Num();
+	AddInfo(FString::Printf(TEXT("lamps in reach %d, lit %d (max %d)"), InReach, Near->GetLitLampCount(), Near->MaxLampLights));
+	TestTrue(TEXT("lamps near the player are lit"), Near->GetLitLampCount() > 0);
+	TestTrue(TEXT("every lamp near enough is lit, up to the cap"), Near->GetLitLampCount() >= FMath::Min(InReach, Near->MaxLampLights) && Near->GetLitLampCount() <= Near->MaxLampLights);
+	Near->UpdateLampLights(View + FVector(0.f, 0.f, 500000.f));
+	TestEqual(TEXT("lights go out away from the lamps"), Near->GetLitLampCount(), 0);
+
 	// Moving away drops the detail again (rebuilt within the normal tile budget).
 	Near->UpdateAround(View + FVector(260000.f, 0.f, 0.f), 0.f, 0);
 	Near->UpdateAround(View + FVector(260000.f, 0.f, 0.f), 0.f, 0);

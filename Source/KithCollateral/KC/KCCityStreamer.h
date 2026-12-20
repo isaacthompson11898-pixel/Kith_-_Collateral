@@ -7,6 +7,7 @@
 
 class UHierarchicalInstancedStaticMeshComponent;
 class UInstancedStaticMeshComponent;
+class USpotLightComponent;
 class UStaticMesh;
 
 /** City district types (phase 1 zoning). */
@@ -561,6 +562,30 @@ public:
 	/** Moves the trains within LoadRadius of View to where the timetable puts them at Time. */
 	void UpdateTrains(const FVector& View, double Time);
 
+	/** Street lamps near the player get real lights (instanced lamps can't carry their own): a pool of spotlights moved
+	 *  onto the nearest lamp heads, so they light the street and the volumetric fog. Shadowless to stay cheap. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail|Lamps", meta = (ClampMin = "0"))
+	int32 MaxLampLights = 32;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail|Lamps", meta = (Units = "cm"))
+	float LampLightRadius = 6000.f;
+
+	/** Where the bulb is on the lamp mesh, in its own space (the Cyberpunk City lamp's head, at the end of its arm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail|Lamps")
+	FVector LampLightOffset = FVector(0.f, 70.f, 530.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail|Lamps", meta = (Units = "lm"))
+	float LampLightIntensity = 2000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail|Lamps")
+	FLinearColor LampLightColor = FLinearColor(1.f, 0.78f, 0.55f);
+
+	/** Puts the lamp lights on the lamps nearest View (lamps within LampLightRadius, closest first). */
+	void UpdateLampLights(const FVector& View);
+
+	/** Lamp lights currently lit, for tests. */
+	int32 GetLitLampCount() const;
+
 	/** Open deck edges (nothing beyond at the same level) get an edge beam this deep under the deck and a railing on it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
 	float EdgeBeamDepth = 100.f;
@@ -666,6 +691,9 @@ private:
 	float RailTop(int32 Axis, int32 K) const;
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> Trains;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USpotLightComponent>> LampLights;
+	float LampLightTimer = 0.f;
 
 	TMap<FIntPoint, FTile> Tiles;
 	/** Emptied components kept for reuse, by mesh: a static component's mesh can't change once registered in play. */

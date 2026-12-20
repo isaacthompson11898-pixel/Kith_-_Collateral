@@ -2,6 +2,7 @@
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -19,6 +20,9 @@ AKCDayNight::AKCDayNight()
 	Moon->SetAtmosphereSunLightIndex(1);	// the sky draws it as a second disc
 	Moon->bEnableLightShaftOcclusion = true;
 	Moon->SetVolumetricScatteringIntensity(2.f);
+	Exposure = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Exposure"));
+	Exposure->SetupAttachment(RootComponent);
+	Exposure->bUnbound = true;
 }
 
 float AKCDayNight::SunPitch(float Hour)
@@ -127,4 +131,8 @@ void AKCDayNight::Apply()
 	{
 		Sky->GetLightComponent()->SetIntensity(FMath::Lerp(SkyIntensityNight, 1.f, Day));
 	}
+	FPostProcessSettings& Settings = Exposure->Settings;
+	Settings.bOverride_AutoExposureMinBrightness = Settings.bOverride_AutoExposureMaxBrightness = true;
+	Settings.AutoExposureMinBrightness = MinExposureEV100;
+	Settings.AutoExposureMaxBrightness = MaxExposureEV100;
 }

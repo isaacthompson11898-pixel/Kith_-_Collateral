@@ -2,6 +2,8 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Algo/Count.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -129,6 +131,13 @@ void AKCCityStreamer::Tick(float DeltaTime)
 	bHasLastView = true;
 	UpdateAround(View, Speed, TilesPerFrame);
 	UpdateTrains(View, GetWorld()->GetTimeSeconds());
+	// Lamps change only as the player walks; a few times a second is plenty.
+	LampLightTimer -= DeltaTime;
+	if (LampLightTimer <= 0.f)
+	{
+		LampLightTimer = 0.25f;
+		UpdateLampLights(View);
+	}
 }
 
 void AKCCityStreamer::UpdateAround(const FVector& Location, float Speed, int32 MaxTiles)
@@ -283,6 +292,71 @@ void AKCCityStreamer::UpdateTrains(const FVector& View, double Time)
 		Trains->ClearInstances();
 		Trains->AddInstances(Cars, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
 	}
+}
+
+void AKCCityStreamer::UpdateLampLights(const FVector& View)
+{
+	TSet<const UStaticMesh*> LampMeshes;
+	for (const TPair<EKCDistrict, FKCDistrictProfile>& Pair : Districts)
+	{
+		if (Pair.Value.StreetLamp)
+		{
+			LampMeshes.Add(Pair.Value.StreetLamp);
+		}
+	}
+	// Bulb positions of the lamps within reach, nearest first.
+	TArray<FVector> Bulbs;
+	for (const UHierarchicalInstancedStaticMeshComponent* Part : InUse)
+	{
+		if (!Part || !LampMeshes.Contains(Part->GetStaticMesh()))
+		{
+			continue;
+		}
+		// A plain scan: the instance tree of a freshly built tile isn't ready for sphere queries yet.
+		for (int32 Index = 0; Index < Part->GetInstanceCount(); ++Index)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(Index, Xf, /*bWorldSpace=*/true);
+			const FVector Bulb = Xf.TransformPosition(LampLightOffset);
+			if (FVector::DistSquared(Bulb, View) <= FMath::Square(LampLightRadius))
+			{
+				Bulbs.Add(Bulb);
+			}
+		}
+	}
+	Bulbs.Sort([&View](const FVector& A, const FVector& B) { return FVector::DistSquared(A, View) < FVector::DistSquared(B, View); });
+	const int32 Lit = FMath::Min(Bulbs.Num(), MaxLampLights);
+	while (LampLights.Num() < Lit)
+	{
+		USpotLightComponent* Light = NewObject<USpotLightComponent>(this);
+		Light->SetupAttachment(GetRootComponent());
+		Light->SetMobility(EComponentMobility::Movable);
+		Light->SetIntensityUnits(ELightUnits::Lumens);
+		Light->SetCastShadows(false);
+		Light->SetAttenuationRadius(2500.f);
+		Light->SetOuterConeAngle(65.f);
+		Light->SetInnerConeAngle(30.f);
+		Light->SetVolumetricScatteringIntensity(3.f);	// glows through the night fog
+		Light->RegisterComponent();
+		LampLights.Add(Light);
+	}
+	for (int32 i = 0; i < LampLights.Num(); ++i)
+	{
+		USpotLightComponent* Light = LampLights[i];
+		const bool bOn = i < Lit;
+		Light->SetVisibility(bOn);
+		if (bOn)
+		{
+			Light->SetWorldLocationAndRotation(Bulbs[i], FRotator(-90.f, 0.f, 0.f));	// shining straight down
+			Light->SetIntensity(LampLightIntensity);
+			Light->SetLightColor(LampLightColor);
+		}
+	}
+}
+
+int32 AKCCityStreamer::GetLitLampCount() const
+{
+	return Algo::CountIf(LampLights, [](const USpotLightComponent* L) { return L && L->IsVisible(); });
 }
 
 void AKCCityStreamer::BuildTransit(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)

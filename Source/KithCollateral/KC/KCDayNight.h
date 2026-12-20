@@ -8,6 +8,7 @@ class ADirectionalLight;
 class AExponentialHeightFog;
 class ASkyLight;
 class UDirectionalLightComponent;
+class UPostProcessComponent;
 
 /**
  * Day-night cycle for the city: turns the level's sun through the day, brings a moon up opposite it, thickens the
@@ -62,6 +63,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night")
 	float SkyIntensityNight = 0.15f;
 
+	/** Auto-exposure floor (EV100): without it the camera brightens night back up to dusk; higher keeps night darker. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Exposure")
+	float MinExposureEV100 = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Exposure")
+	float MaxExposureEV100 = 15.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Scene")
 	TObjectPtr<ADirectionalLight> Sun;
 
@@ -82,6 +90,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Day Night")
 	TObjectPtr<UDirectionalLightComponent> Moon;
+
+	/** Unbound: holds the exposure range everywhere in the level. */
+	UPROPERTY(VisibleAnywhere, Category = "Day Night")
+	TObjectPtr<UPostProcessComponent> Exposure;
 
 private:
 	void FindScene();
