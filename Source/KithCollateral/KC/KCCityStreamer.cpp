@@ -47,6 +47,20 @@ float AKCCityStreamer::OutskirtsAlpha(float DistanceFromCenter, float CoreRadius
 	return FMath::SmoothStep(CoreRadius, FMath::Max(OutskirtsRadius, CoreRadius + 1.f), DistanceFromCenter);
 }
 
+void AKCCityStreamer::EvaluateFalloff(const FVector2D& Point, float& OutOutskirts, float& OutBuildChance) const
+{
+	// Noise sampled away from the origin per world seed, so each seed gets its own shape.
+	const FVector2D Offset(WorldSeed * 37.17f, WorldSeed * -91.73f);
+	const float Outline = FMath::PerlinNoise2D(Point / FMath::Max(1.f, OutlineNoiseSize) + Offset);
+	const float Cluster = FMath::PerlinNoise2D(Point / FMath::Max(1.f, ClusterNoiseSize) - Offset);
+	// Bending the distance (not the result) moves the whole fade in and out together: lobes and inlets, not holes.
+	const float Distance = FVector2D::Distance(Point, CityCenter) * (1.f + OutlineWarp * Outline);
+	OutOutskirts = OutskirtsAlpha(Distance, CoreRadius, OutskirtsRadius);
+	// Settlements only matter outside the core; inside it every lot is built on.
+	const float Settled = FMath::Clamp(1.f + Clustering * 2.f * Cluster, 0.f, 2.f);
+	OutBuildChance = FMath::Lerp(1.f, FMath::Clamp(EdgeDensity * Settled, 0.f, 1.f), OutOutskirts);
+}
+
 int32 AKCCityStreamer::TileSeed(const FIntPoint& Tile, int32 WorldSeed)
 {
 	return static_cast<int32>(HashCombine(HashCombine(GetTypeHash(Tile.X), GetTypeHash(Tile.Y)), GetTypeHash(WorldSeed)) & 0x7fffffff);
@@ -70,9 +84,14 @@ int32 AKCCityStreamer::GetBuildingCount() const
 void AKCCityStreamer::BeginPlay()
 {
 	Super::BeginPlay();
-	// The hand-built city stays as it is: no streamed lot inside any blockout's area.
+	// Ground-level hand-built city stays as it is: no streamed lot inside a ground blockout that has buildings.
+	// Decks overhead don't exclude the ground under them (their clearance sweep caps buildings below the deck instead).
 	for (TActorIterator<AKCCityBlockout> It(GetWorld()); It; ++It)
 	{
+		if (It->GetBuildingCount() == 0 || FMath::Abs(It->GetActorLocation().Z - GroundZ) > 20000.f)
+		{
+			continue;
+		}
 		const FTransform& T = It->GetActorTransform();
 		const FVector E(It->AreaExtent, 0.f);
 		FBox2D Box(ForceInit);
@@ -173,8 +192,9 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 		const FBox2D Lot(Local.Min + Center, Local.Max + Center);
 		// Metropolis falloff: fewer, lower, smaller buildings away from the centre. Rolled before any skip so a tile's
 		// random sequence never depends on what else is in the level.
-		const float Out = OutskirtsAlpha(FVector2D::Distance(Lot.GetCenter(), CityCenter), CoreRadius, OutskirtsRadius);
-		const bool bBuild = Picks.FRand() < FMath::Lerp(1.f, EdgeDensity, Out);
+		float Out, Chance;
+		EvaluateFalloff(Lot.GetCenter(), Out, Chance);
+		const bool bBuild = Picks.FRand() < Chance;
 		if (!bBuild || IsExcluded(Lot))
 		{
 			continue;

@@ -71,6 +71,9 @@ bool FKCStreamerWorldTest::RunTest(const FString& Parameters)
 	// A hand-built blockout area in the middle that the streamer must leave alone.
 	AKCCityBlockout* Core = World->SpawnActor<AKCCityBlockout>(FVector::ZeroVector, FRotator::ZeroRotator);
 	Core->AreaExtent = FVector2D(40000.f, 40000.f);
+	// Only a built-on ground blockout keeps the streamer out.
+	Core->BuildingMesh = Cube;
+	Core->Regenerate();
 
 	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
 	Streamer->PlayableArea = FBox2D(FVector2D(-600000.f), FVector2D(600000.f));
@@ -122,6 +125,23 @@ bool FKCStreamerOutskirtsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("edge values past the outskirts"), AKCCityStreamer::OutskirtsAlpha(900000.f, 100000.f, 400000.f), 1.f);
 	const float Mid = AKCCityStreamer::OutskirtsAlpha(250000.f, 100000.f, 400000.f);
 	TestTrue(TEXT("fades in between"), Mid > 0.2f && Mid < 0.8f);
+
+	// The outline is bent by noise: halfway out, some directions are still city and others already outskirts.
+	const AKCCityStreamer* Defaults = GetDefault<AKCCityStreamer>();
+	const float Halfway = (Defaults->CoreRadius + Defaults->OutskirtsRadius) * 0.5f;
+	float Lowest = 1.f, Highest = 0.f, Out = 0.f, Chance = 0.f;
+	for (int32 i = 0; i < 32; ++i)
+	{
+		const float Angle = UE_TWO_PI * i / 32.f;
+		Defaults->EvaluateFalloff(Defaults->CityCenter + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Halfway, Out, Chance);
+		Lowest = FMath::Min(Lowest, Out);
+		Highest = FMath::Max(Highest, Out);
+	}
+	TestTrue(TEXT("the city's edge isn't a circle"), Highest - Lowest > 0.15f);
+	Defaults->EvaluateFalloff(Defaults->CityCenter, Out, Chance);
+	TestTrue(TEXT("every lot built at the centre"), Out == 0.f && Chance == 1.f);
+	Defaults->EvaluateFalloff(Defaults->CityCenter + FVector2D(Defaults->OutskirtsRadius * 3.f, 0.f), Out, Chance);
+	TestTrue(TEXT("sparse at the edge"), Out == 1.f && Chance <= Defaults->EdgeDensity * 2.f);
 
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);

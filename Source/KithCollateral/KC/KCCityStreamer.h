@@ -13,7 +13,9 @@ class UStaticMesh;
  * Each tile's buildings come from a seed made of its grid coordinates, so a tile left behind and revisited rebuilds
  * exactly as before, without saving anything. Nothing is generated outside PlayableArea, and lots that overlap the
  * city blockouts or other level geometry (the megastructure, decks, arches) are skipped.
- * Around CityCenter the city fades from full-height, every-lot blocks to a sparse scatter of small buildings at the edge.
+ * Around CityCenter the city fades from full-height, every-lot blocks to a sparse scatter of small buildings at the edge;
+ * noise bends the outline into lobes and gathers outskirts buildings into settlements.
+ * Ground-level blockouts that have buildings are left alone; clear one to let the streamer build there instead.
  * shortcut: flat ground at GroundZ and pack buildings only; add ground probing, roads and props when districts are designed.
  */
 UCLASS()
@@ -30,6 +32,9 @@ public:
 	/** 0 inside CoreRadius of the city centre, easing to 1 at OutskirtsRadius and beyond. Pure so it can be tested. */
 	static float OutskirtsAlpha(float DistanceFromCenter, float CoreRadius, float OutskirtsRadius);
 
+	/** At world XY Point: how far into the outskirts it is (0 core .. 1 edge, with the outline bent by noise) and the chance a lot there is built on. */
+	void EvaluateFalloff(const FVector2D& Point, float& OutOutskirts, float& OutBuildChance) const;
+
 	/** The same tile always gets the same seed. */
 	static int32 TileSeed(const FIntPoint& Tile, int32 WorldSeed);
 
@@ -44,7 +49,7 @@ public:
 
 	/** World-space XY limits of the planet's playable area; no tile is generated outside it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer")
-	FBox2D PlayableArea = FBox2D(FVector2D(-1500000.f), FVector2D(1500000.f));
+	FBox2D PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
 
 	/** Top of the ground the tiles stand on. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer", meta = (Units = "cm"))
@@ -93,11 +98,11 @@ public:
 
 	/** Full density and height out to here. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (Units = "cm"))
-	float CoreRadius = 250000.f;
+	float CoreRadius = 300000.f;
 
 	/** By here the city has faded to the edge values; they hold out to the playable area's edge. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (Units = "cm"))
-	float OutskirtsRadius = 900000.f;
+	float OutskirtsRadius = 1800000.f;
 
 	/** Share of lots built on at the edge (1 = every lot). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (ClampMin = "0", ClampMax = "1"))
@@ -110,6 +115,22 @@ public:
 	/** Share of the lot a building's footprint may use at the edge; smaller footprints keep small buildings in proportion. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (ClampMin = "0.1", ClampMax = "1"))
 	float EdgeFootprint = 0.4f;
+
+	/** How much the city's outline bends in and out (0 = a perfect circle, 0.35 = lobes reaching about a third further or nearer). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (ClampMin = "0", ClampMax = "0.9"))
+	float OutlineWarp = 0.35f;
+
+	/** Size of the outline's lobes and inlets. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (Units = "cm"))
+	float OutlineNoiseSize = 900000.f;
+
+	/** How strongly outskirts buildings gather into settlements instead of spreading evenly (0 = even). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (ClampMin = "0", ClampMax = "1"))
+	float Clustering = 0.8f;
+
+	/** Size of those settlements. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (Units = "cm"))
+	float ClusterNoiseSize = 150000.f;
 
 protected:
 	virtual void BeginPlay() override;
