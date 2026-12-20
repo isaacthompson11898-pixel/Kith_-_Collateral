@@ -8,6 +8,98 @@
 class UHierarchicalInstancedStaticMeshComponent;
 class UStaticMesh;
 
+/** City district types (phase 1 zoning). */
+UENUM(BlueprintType)
+enum class EKCDistrict : uint8
+{
+	Core,
+	Residential,
+	Slum,
+	Market,
+	Industrial,
+	DataCenter,
+	Park,
+	Arena,
+};
+
+/** How one district type builds its lots. */
+USTRUCT(BlueprintType)
+struct KITHCOLLATERAL_API FKCDistrictProfile
+{
+	GENERATED_BODY()
+
+	/** Meshes to pick from; empty = the streamer's general Buildings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District")
+	TArray<TObjectPtr<UStaticMesh>> Buildings;
+
+	/** False = open ground (parks, arenas): the lots are left empty for later dressing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District")
+	bool bBuild = true;
+
+	/** Multiplies the chance a lot is built on. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (ClampMin = "0"))
+	float Density = 1.f;
+
+	/** Tallest building here (cm); the city's own height fade still applies below it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (Units = "cm"))
+	float MaxHeight = 36000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (Units = "cm"))
+	float MinHeight = 1200.f;
+
+	/** Splits each lot into Plots x Plots smaller plots (slums, markets): 1 = one building per lot. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (ClampMin = "1", ClampMax = "6"))
+	int32 Plots = 1;
+
+	/** Gap between plots when a lot is split. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (Units = "cm"))
+	float AlleyWidth = 300.f;
+
+	/** Share of each plot a building may cover (1 = fill it). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float Footprint = 1.f;
+};
+
+/** Where each district type goes. Districts are Voronoi cells; each cell's type follows its place in the city's fade. */
+USTRUCT(BlueprintType)
+struct KITHCOLLATERAL_API FKCZoning
+{
+	GENERATED_BODY()
+
+	/** Typical district width. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (Units = "cm"))
+	float DistrictSize = 80000.f;
+
+	/** Cells nearer the centre than this (in outskirts 0..1) are Core. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
+	float CoreUntil = 0.12f;
+
+	/** Cells beyond this are the outer industrial belt. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
+	float IndustrialFrom = 0.55f;
+
+	/** Shares of non-core cells (anywhere) that are parks, and of inner cells that are sports arenas. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
+	float ParkShare = 0.08f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
+	float ArenaShare = 0.03f;
+
+	/** Of the low city between core and belt: shares that are slums and markets (the rest residential). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
+	float SlumShare = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
+	float MarketShare = 0.1f;
+
+	/** Of the outer belt: shares that are data centres and industry (the rest thin residential). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
+	float DataCenterShare = 0.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
+	float IndustrialShare = 0.55f;
+};
+
 /** Spare instanced components for one mesh. */
 USTRUCT()
 struct FKCStreamerPool
@@ -24,7 +116,8 @@ struct FKCStreamerPool
  * exactly as before, without saving anything. Nothing is generated outside PlayableArea, and lots that overlap the
  * city blockouts or other level geometry (the megastructure, decks, arches) are skipped.
  * Around CityCenter the city fades from full-height, every-lot blocks to a sparse scatter of small buildings at the edge;
- * noise bends the outline into lobes and gathers outskirts buildings into settlements.
+ * noise bends the outline into lobes and gathers outskirts buildings into settlements. Zoning splits the city into
+ * districts (core, residential, slum, market, industrial, data centre, park, arena), each building its own way.
  * Ground-level blockouts that have buildings are left alone; clear one to let the streamer build there instead.
  * shortcut: flat ground at GroundZ and pack buildings only; add ground probing, roads and props when districts are designed.
  */
@@ -44,6 +137,13 @@ public:
 
 	/** At world XY Point: how far into the outskirts it is (0 core .. 1 edge, with the outline bent by noise) and the chance a lot there is built on. */
 	void EvaluateFalloff(const FVector2D& Point, float& OutOutskirts, float& OutBuildChance) const;
+
+	/** District type for a cell at Outskirts (0..1) given the cell's two fixed random rolls (0..1). Pure so it can be tested. */
+	static EKCDistrict ChooseDistrict(float Outskirts, float RollUse, float RollMix, const FKCZoning& Zoning);
+
+	/** The district at world XY Point (nearest district cell centre). */
+	UFUNCTION(BlueprintPure, Category = "City Streamer|Zoning")
+	EKCDistrict DistrictAt(const FVector2D& Point) const;
 
 	/** The same tile always gets the same seed. */
 	static int32 TileSeed(const FIntPoint& Tile, int32 WorldSeed);
@@ -102,6 +202,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer")
 	int32 WorldSeed = 1;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Zoning")
+	FKCZoning Zoning;
+
+	/** Per-district building rules; a district with no entry builds like the general city (Buildings, full lots). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Zoning")
+	TMap<EKCDistrict, FKCDistrictProfile> Districts;
+
 	/** Centre of the metropolis (world XY). Buildings thin out and shrink with distance from it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts")
 	FVector2D CityCenter = FVector2D::ZeroVector;
@@ -159,6 +266,9 @@ private:
 	void SetTileCollision(FTile& Tile, bool bEnable);
 	UHierarchicalInstancedStaticMeshComponent* TakeComponent(UStaticMesh* Mesh);
 	FVector2D TileCenter(const FIntPoint& Tile) const;
+	/** Builds one plot (world XY box) with the given meshes and limits; false if nothing fitted. */
+	bool BuildPlot(const FBox2D& Plot, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere, float Footprint,
+		FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	bool IsExcluded(const FBox2D& WorldLot) const;
 
 	TMap<FIntPoint, FTile> Tiles;

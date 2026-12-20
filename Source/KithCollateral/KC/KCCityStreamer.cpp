@@ -178,6 +178,87 @@ bool AKCCityStreamer::IsExcluded(const FBox2D& WorldLot) const
 	return !PlayableArea.IsInside(WorldLot) || Exclusions.ContainsByPredicate([&WorldLot](const FBox2D& Box) { return Box.Intersect(WorldLot); });
 }
 
+EKCDistrict AKCCityStreamer::ChooseDistrict(float Outskirts, float RollUse, float RollMix, const FKCZoning& Zone)
+{
+	if (Outskirts < Zone.CoreUntil)
+	{
+		return EKCDistrict::Core;
+	}
+	if (RollUse < Zone.ParkShare)
+	{
+		return EKCDistrict::Park;
+	}
+	if (Outskirts >= Zone.IndustrialFrom)
+	{
+		// Outer belt: data centres and industry, with thin housing between.
+		return RollMix < Zone.DataCenterShare ? EKCDistrict::DataCenter
+			: RollMix < Zone.DataCenterShare + Zone.IndustrialShare ? EKCDistrict::Industrial
+			: EKCDistrict::Residential;
+	}
+	// Low city between core and belt.
+	if (RollUse < Zone.ParkShare + Zone.ArenaShare)
+	{
+		return EKCDistrict::Arena;
+	}
+	return RollMix < Zone.SlumShare ? EKCDistrict::Slum
+		: RollMix < Zone.SlumShare + Zone.MarketShare ? EKCDistrict::Market
+		: EKCDistrict::Residential;
+}
+
+EKCDistrict AKCCityStreamer::DistrictAt(const FVector2D& Point) const
+{
+	// Voronoi: each district cell has one centre jittered inside its grid square; a point belongs to the nearest centre.
+	const float Size = FMath::Max(1000.f, Zoning.DistrictSize);
+	const FIntPoint Cell(FMath::FloorToInt(Point.X / Size), FMath::FloorToInt(Point.Y / Size));
+	float Best = TNumericLimits<float>::Max();
+	FIntPoint BestCell = Cell;
+	FVector2D BestCenter = Point;
+	for (int32 DX = -1; DX <= 1; ++DX)
+	{
+		for (int32 DY = -1; DY <= 1; ++DY)
+		{
+			const FIntPoint C(Cell.X + DX, Cell.Y + DY);
+			FRandomStream Jitter(TileSeed(C, WorldSeed + 7));
+			const FVector2D Center = (FVector2D(C) + FVector2D(Jitter.FRandRange(0.1f, 0.9f), Jitter.FRandRange(0.1f, 0.9f))) * Size;
+			const float D = FVector2D::DistSquared(Center, Point);
+			if (D < Best)
+			{
+				Best = D;
+				BestCell = C;
+				BestCenter = Center;
+			}
+		}
+	}
+	FRandomStream Rolls(TileSeed(BestCell, WorldSeed + 13));
+	const float RollUse = Rolls.FRand();
+	const float RollMix = Rolls.FRand();
+	float Out, Chance;
+	EvaluateFalloff(BestCenter, Out, Chance);
+	return ChooseDistrict(Out, RollUse, RollMix, Zoning);
+}
+
+bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere,
+	float Footprint, FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	const FVector Ground(Plot.GetCenter(), GroundZ);
+	const float Free = AKCCityBlockout::FreeHeightAt(GetWorld(), Ground, FQuat::Identity, Plot.GetExtent(), HeightCap, this);
+	FTransform PlotRelative;
+	const int32 Pick = AKCCityBlockout::FitDetailBuilding(Meshes, Plot.GetSize() * Footprint, Free, MinHeightHere, Picks, PlotRelative);
+	if (Pick == INDEX_NONE)
+	{
+		return false;
+	}
+	UStaticMesh* Mesh = Meshes[Pick];
+	UHierarchicalInstancedStaticMeshComponent*& Part = ByMesh.FindOrAdd(Mesh);
+	if (!Part)
+	{
+		Part = TakeComponent(Mesh);
+		Into.Parts.Add(Part);
+	}
+	Part->AddInstance(PlotRelative * FTransform(Ground), /*bWorldSpace=*/true);
+	return true;
+}
+
 void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 {
 	FTile& Loaded = Tiles.Add(Tile);
@@ -186,36 +267,47 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 	FRandomStream Picks(Seed + 104729);
 	// Lots stop half a street short of the tile edge, so neighbouring tiles meet across a full-width street.
 	const FVector2D Half(FMath::Max(1000.f, (TileSize - Layout.StreetWidth) * 0.5f));
-	TMap<int32, UHierarchicalInstancedStaticMeshComponent*> ByMesh;
+	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*> ByMesh;
+	FKCDistrictProfile General;
+	General.MinHeight = MinHeight;
+	General.MaxHeight = MaxHeight;
 	for (const FBox2D& Local : AKCCityBlockout::ComputeLots(Half, Layout, Seed))
 	{
 		const FBox2D Lot(Local.Min + Center, Local.Max + Center);
+		const FKCDistrictProfile* Found = Districts.Find(DistrictAt(Lot.GetCenter()));
+		const FKCDistrictProfile& Rules = Found ? *Found : General;
 		// Metropolis falloff: fewer, lower, smaller buildings away from the centre. Rolled before any skip so a tile's
 		// random sequence never depends on what else is in the level.
 		float Out, Chance;
 		EvaluateFalloff(Lot.GetCenter(), Out, Chance);
-		const bool bBuild = Picks.FRand() < Chance;
-		if (!bBuild || IsExcluded(Lot))
+		const bool bBuild = Picks.FRand() < Chance * Rules.Density;
+		if (!bBuild || !Rules.bBuild || IsExcluded(Lot))
 		{
 			continue;
 		}
-		const float Cap = FMath::Lerp(MaxHeight, EdgeMaxHeight, Out);
-		const FVector Ground(Lot.GetCenter(), GroundZ);
-		const float Free = AKCCityBlockout::FreeHeightAt(GetWorld(), Ground, FQuat::Identity, Lot.GetExtent(), Cap, this);
-		FTransform LotRelative;
-		const int32 Pick = AKCCityBlockout::FitDetailBuilding(Buildings, Lot.GetSize() * FMath::Lerp(1.f, EdgeFootprint, Out), Free,
-			FMath::Min(MinHeight, Cap * 0.5f), Picks, LotRelative);
-		if (Pick == INDEX_NONE)
+		const TConstArrayView<TObjectPtr<UStaticMesh>> Meshes = Rules.Buildings.Num() > 0 ? Rules.Buildings : Buildings;
+		const float Cap = FMath::Min(FMath::Lerp(MaxHeight, EdgeMaxHeight, Out), Rules.MaxHeight);
+		const float MinHere = FMath::Min(Rules.MinHeight, Cap * 0.5f);
+		const float Footprint = FMath::Lerp(1.f, EdgeFootprint, Out) * Rules.Footprint;
+		if (Rules.Plots <= 1)
 		{
+			BuildPlot(Lot, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
 			continue;
 		}
-		UHierarchicalInstancedStaticMeshComponent*& Part = ByMesh.FindOrAdd(Pick);
-		if (!Part)
+		// Split into a grid of small plots with alleys between (slums, markets).
+		const FVector2D Step = (Lot.GetSize() + FVector2D(Rules.AlleyWidth)) / Rules.Plots;
+		for (int32 X = 0; X < Rules.Plots; ++X)
 		{
-			Part = TakeComponent(Buildings[Pick]);
-			Loaded.Parts.Add(Part);
+			for (int32 Y = 0; Y < Rules.Plots; ++Y)
+			{
+				const FVector2D Min = Lot.Min + Step * FVector2D(X, Y);
+				const FBox2D Plot(Min, Min + Step - FVector2D(Rules.AlleyWidth));
+				if (Plot.GetSize().GetMin() > 300.f)
+				{
+					BuildPlot(Plot, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
+				}
+			}
 		}
-		Part->AddInstance(LotRelative * FTransform(Ground), /*bWorldSpace=*/true);
 	}
 }
 

@@ -208,4 +208,93 @@ bool FKCStreamerOutskirtsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerZoningTest, "KithCollateral.Streamer.Zoning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerZoningTest::RunTest(const FString& Parameters)
+{
+	const FKCZoning Zone;
+	TestEqual(TEXT("centre is core"), AKCCityStreamer::ChooseDistrict(0.f, 0.f, 0.f, Zone), EKCDistrict::Core);
+	TestEqual(TEXT("low parks roll"), AKCCityStreamer::ChooseDistrict(0.3f, 0.01f, 0.5f, Zone), EKCDistrict::Park);
+	TestEqual(TEXT("low city slums"), AKCCityStreamer::ChooseDistrict(0.3f, 0.9f, 0.1f, Zone), EKCDistrict::Slum);
+	TestEqual(TEXT("low city markets"), AKCCityStreamer::ChooseDistrict(0.3f, 0.9f, Zone.SlumShare + 0.01f, Zone), EKCDistrict::Market);
+	TestEqual(TEXT("outer belt data centres"), AKCCityStreamer::ChooseDistrict(0.8f, 0.9f, 0.1f, Zone), EKCDistrict::DataCenter);
+	TestEqual(TEXT("outer belt industry"), AKCCityStreamer::ChooseDistrict(0.8f, 0.9f, Zone.DataCenterShare + 0.01f, Zone), EKCDistrict::Industrial);
+	TestNotEqual(TEXT("no arenas in the outer belt"), AKCCityStreamer::ChooseDistrict(0.8f, Zone.ParkShare + 0.01f, 0.9f, Zone), EKCDistrict::Arena);
+
+	// The real map: a district is one cell (same type across nearby points), and the city has every kind somewhere.
+	const AKCCityStreamer* Defaults = GetDefault<AKCCityStreamer>();
+	TestEqual(TEXT("districts don't change on a revisit"), Defaults->DistrictAt(FVector2D(123456.f, -654321.f)), Defaults->DistrictAt(FVector2D(123456.f, -654321.f)));
+	TestEqual(TEXT("the city centre is core"), Defaults->DistrictAt(Defaults->CityCenter), EKCDistrict::Core);
+	TSet<EKCDistrict> Seen;
+	int32 Switches = 0;
+	EKCDistrict Last = EKCDistrict::Core;
+	// Rows 2 km apart, sampled every 200 m along X: 800 m districts change every few samples, per-sample noise every one.
+	for (float Y = -2800000.f; Y <= 2800000.f; Y += 200000.f)
+	{
+		Last = Defaults->DistrictAt(FVector2D(-2800000.f, Y));
+		for (float X = -2800000.f; X <= 2800000.f; X += 20000.f)
+		{
+			const EKCDistrict D = Defaults->DistrictAt(FVector2D(X, Y));
+			Seen.Add(D);
+			Switches += D != Last;
+			Last = D;
+		}
+	}
+	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Residential, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena })
+	{
+		TestTrue(FString::Printf(TEXT("the city has district %d"), static_cast<int32>(D)), Seen.Contains(D));
+	}
+	AddInfo(FString::Printf(TEXT("%d district changes over %d samples"), Switches, 29 * 281));
+	TestTrue(TEXT("districts are patches, not noise"), Switches < 2500);
+
+	// Only districts that build get buildings; slum lots split into small plots.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	AStaticMeshActor* Ground = World->SpawnActor<AStaticMeshActor>(FVector(0.f, 0.f, -50.f), FRotator::ZeroRotator);
+	Ground->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Ground->SetActorScale3D(FVector(60000.f, 60000.f, 1.f));
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
+	Streamer->LoadRadius = 400000.f;
+	Streamer->Buildings = { LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")) };
+	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Residential, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena })
+	{
+		Streamer->Districts.Add(D).bBuild = false;
+	}
+	FKCDistrictProfile& Slum = Streamer->Districts.Add(EKCDistrict::Slum);
+	Slum.Plots = 3;
+	Slum.MaxHeight = 1500.f;
+	Slum.MinHeight = 300.f;
+	World->BeginPlay();
+	// Somewhere in the low city ring, where slums are likely.
+	Streamer->UpdateAround(FVector(900000.f, 0.f, 0.f), 0.f, 0);
+	int32 Count = 0;
+	int32 InSlum = 0;
+	bool bLow = true;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		for (int32 i = 0; Part && i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			const FBox Box = Part->GetStaticMesh()->GetBoundingBox().TransformBy(Xf);
+			InSlum += Streamer->DistrictAt(FVector2D(Box.GetCenter())) == EKCDistrict::Slum;
+			bLow &= Box.GetSize().Z <= Slum.MaxHeight + 1.f;
+			++Count;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d slum buildings around (9 km, 0)"), Count));
+	TestTrue(TEXT("slums were built"), Count > 0);
+	// A lot takes its district from its centre, so a plot at a lot's far corner can sit just over a district edge.
+	TestTrue(TEXT("nothing built in districts that don't build"), InSlum >= Count * 0.9f);
+	TestTrue(TEXT("slum buildings stay low"), bLow);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif
