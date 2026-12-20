@@ -53,6 +53,19 @@ public:
 	/** Splits the area (centred on origin, half-size AreaExtent) into building lots. Pure so it can be tested. */
 	static TArray<FBox2D> ComputeLots(const FVector2D& AreaExtent, const FKCBlockoutLayout& Layout, int32 Seed);
 
+	/**
+	 * Picks one of Meshes for a lot, scaled uniformly so it keeps its proportions: each mesh is fitted inside the lot
+	 * (quarter-turned if that fits better); among those between MinHeight and FreeHeight tall, the ones filling the lot
+	 * best are favoured. If none fits, the best filler is shortened to FreeHeight. Returns the mesh index (INDEX_NONE if
+	 * the lot can't take one) and its transform relative to the lot's centre at ground level, in the lot's frame.
+	 */
+	static int32 FitDetailBuilding(TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, const FVector2D& LotSize, float FreeHeight,
+		float MinHeight, FRandomStream& Stream, FTransform& OutLotRelative);
+
+	/** How tall a building can stand on a lot (ground-level centre, rotation, half size) before hitting something: 0 if the lot is already built on. */
+	static float FreeHeightAt(const UWorld* World, const FVector& GroundCenter, const FQuat& Rotation, const FVector2D& HalfExtent,
+		float WantHeight, const AActor* Ignore);
+
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Blockout")
 	void Regenerate();
 

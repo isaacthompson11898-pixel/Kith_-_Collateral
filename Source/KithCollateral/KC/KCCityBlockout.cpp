@@ -176,23 +176,82 @@ bool AKCCityBlockout::FindGround(const FVector& WorldXY, float& OutZ) const
 	return false;
 }
 
-float AKCCityBlockout::FreeHeightAbove(const FBox2D& LocalLot, float GroundZ, float WantHeight) const
+float AKCCityBlockout::FreeHeightAt(const UWorld* World, const FVector& GroundCenter, const FQuat& Rotation, const FVector2D& HalfExtent,
+	float WantHeight, const AActor* Ignore)
 {
 	// Sweep a thin slab the size of the lot upward: something already standing here, or a deck overhead, limits the height.
-	const FTransform& T = GetActorTransform();
-	const FVector2D Center2D = LocalLot.GetCenter();
-	const FVector Center = T.TransformPosition(FVector(Center2D, 0.f));
-	const FVector Start(Center.X, Center.Y, GroundZ + 100.f);
-	const FVector Extent(LocalLot.GetExtent(), 50.f);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCBlockoutClearance), false, this);
+	const FVector Start = GroundCenter + FVector(0.f, 0.f, 100.f);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCBlockoutClearance), false, Ignore);
+	// Only the level's fixed geometry: a ship or car passing overhead mustn't change what gets built.
+	Params.MobilityType = EQueryMobilityType::Static;
 	FHitResult Hit;
-	if (!GetWorld()->SweepSingleByChannel(Hit, Start, Start + FVector(0.f, 0.f, WantHeight), T.GetRotation(), ECC_WorldStatic,
-		FCollisionShape::MakeBox(Extent), Params))
+	if (!World->SweepSingleByChannel(Hit, Start, Start + FVector(0.f, 0.f, WantHeight), Rotation, ECC_WorldStatic,
+		FCollisionShape::MakeBox(FVector(HalfExtent, 50.f)), Params))
 	{
 		return WantHeight;
 	}
 	// Starting inside something means the lot is already built on.
 	return Hit.bStartPenetrating ? 0.f : FMath::Max(0.f, Hit.Distance - 300.f);
+}
+
+float AKCCityBlockout::FreeHeightAbove(const FBox2D& LocalLot, float GroundZ, float WantHeight) const
+{
+	const FTransform& T = GetActorTransform();
+	const FVector Center = T.TransformPosition(FVector(LocalLot.GetCenter(), 0.f));
+	return FreeHeightAt(GetWorld(), FVector(Center.X, Center.Y, GroundZ), T.GetRotation(), LocalLot.GetExtent(), WantHeight, this);
+}
+
+int32 AKCCityBlockout::FitDetailBuilding(TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, const FVector2D& LotSize, float FreeHeight,
+	float MinHeight, FRandomStream& Stream, FTransform& OutLotRelative)
+{
+	struct FCandidate { int32 Index; bool bTurn; float Scale; float Fill; float Height; };
+	TArray<FCandidate> Fits;
+	FCandidate Best{ INDEX_NONE, false, 0.f, 0.f, 0.f };
+	for (int32 i = 0; i < Meshes.Num(); ++i)
+	{
+		if (!Meshes[i])
+		{
+			continue;
+		}
+		const FVector Size = Meshes[i]->GetBoundingBox().GetSize();
+		for (const bool bTurn : { false, true })
+		{
+			const FVector2D Foot = bTurn ? FVector2D(Size.Y, Size.X) : FVector2D(Size.X, Size.Y);
+			const float Scale = FMath::Min(LotSize.X / Foot.X, LotSize.Y / Foot.Y);
+			const FCandidate Cand{ i, bTurn, Scale, Scale * Scale * Foot.X * Foot.Y / (LotSize.X * LotSize.Y), Size.Z * Scale };
+			if (Cand.Fill > Best.Fill)
+			{
+				Best = Cand;
+			}
+			if (Cand.Height >= MinHeight && Cand.Height <= FreeHeight)
+			{
+				Fits.Add(Cand);
+			}
+		}
+	}
+	FCandidate Chosen = Best;
+	if (Fits.Num() > 0)
+	{
+		Fits.Sort([](const FCandidate& L, const FCandidate& R) { return L.Fill > R.Fill; });
+		// Variety: any of the fits within reach of the best fill.
+		int32 Good = 1;
+		while (Good < Fits.Num() && Fits[Good].Fill >= Fits[0].Fill * 0.6f)
+		{
+			++Good;
+		}
+		Chosen = Fits[Stream.RandRange(0, Good - 1)];
+	}
+	const float H = FMath::Min(Chosen.Height, FreeHeight);
+	if (Chosen.Index == INDEX_NONE || H < MinHeight)
+	{
+		return INDEX_NONE;
+	}
+	const FBox Box = Meshes[Chosen.Index]->GetBoundingBox();
+	const FVector Scale(Chosen.Scale, Chosen.Scale, Chosen.Scale * H / Chosen.Height);
+	const FQuat Turn = Chosen.bTurn ? FQuat(FVector::UpVector, UE_HALF_PI) : FQuat::Identity;
+	const FVector Pivot(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+	OutLotRelative = FTransform(Turn, -Turn.RotateVector(Pivot * Scale), Scale);
+	return Chosen.Index;
 }
 
 void AKCCityBlockout::Regenerate()
@@ -234,62 +293,17 @@ void AKCCityBlockout::Regenerate()
 			continue;
 		}
 
-		// A finished building on some lots, scaled uniformly so it keeps its proportions. Each mesh is fitted inside the lot
-		// (quarter-turned if that fits better); among those that stand under the deck overhead and within twice the box
-		// maximum, the ones filling the lot best are favoured. If none fits, the best filler is shortened to fit.
+		// A finished building on some lots (see FitDetailBuilding); based on the lowest ground under the lot, a ground
+		// step is covered by the building's own base.
 		if (DetailBuildings.Num() > 0 && Picks.FRand() < DetailBuildingChance)
 		{
-			const FVector2D LotSize = Lot.GetSize();
 			const float Free = FMath::Min(MaxHeight * 2.f, FreeHeightAbove(Lot, MaxZ, MaxHeight * 2.f));
-			struct FCandidate { int32 Index; bool bTurn; float Scale; float Fill; float Height; };
-			TArray<FCandidate> Fits;
-			FCandidate Best{ INDEX_NONE, false, 0.f, 0.f, 0.f };
-			for (int32 i = 0; i < DetailBuildings.Num(); ++i)
+			FTransform LotRelative;
+			const int32 Pick = FitDetailBuilding(DetailBuildings, Lot.GetSize(), Free, MinHeight, Picks, LotRelative);
+			if (Pick != INDEX_NONE)
 			{
-				const UStaticMesh* Mesh = DetailBuildings[i];
-				if (!Mesh)
-				{
-					continue;
-				}
-				const FVector Size = Mesh->GetBoundingBox().GetSize();
-				for (const bool bTurn : { false, true })
-				{
-					const FVector2D Foot = bTurn ? FVector2D(Size.Y, Size.X) : FVector2D(Size.X, Size.Y);
-					const float Scale = FMath::Min(LotSize.X / Foot.X, LotSize.Y / Foot.Y);
-					const FCandidate Cand{ i, bTurn, Scale, Scale * Scale * Foot.X * Foot.Y / (LotSize.X * LotSize.Y), Size.Z * Scale };
-					if (Cand.Fill > Best.Fill)
-					{
-						Best = Cand;
-					}
-					if (Cand.Height >= MinHeight && Cand.Height <= Free)
-					{
-						Fits.Add(Cand);
-					}
-				}
-			}
-			FCandidate Chosen = Best;
-			if (Fits.Num() > 0)
-			{
-				Fits.Sort([](const FCandidate& L, const FCandidate& R) { return L.Fill > R.Fill; });
-				// Variety: any of the fits within reach of the best fill.
-				int32 Good = 1;
-				while (Good < Fits.Num() && Fits[Good].Fill >= Fits[0].Fill * 0.6f)
-				{
-					++Good;
-				}
-				Chosen = Fits[Picks.RandRange(0, Good - 1)];
-			}
-			const float H = FMath::Min(Chosen.Height, Free);
-			if (Chosen.Index != INDEX_NONE && H >= MinHeight)
-			{
-				const FBox Box = DetailBuildings[Chosen.Index]->GetBoundingBox();
-				const FVector Scale(Chosen.Scale, Chosen.Scale, Chosen.Scale * H / Chosen.Height);
-				const FQuat Rot = T.GetRotation() * (Chosen.bTurn ? FQuat(FVector::UpVector, UE_HALF_PI) : FQuat::Identity);
 				const FVector CenterW = T.TransformPosition(FVector(C, 0.f));
-				const FVector Pivot(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
-				// Base on the lowest ground under the lot; a ground step is covered by the building's own base.
-				const FVector Location = FVector(CenterW.X, CenterW.Y, MinZ) - Rot.RotateVector(Pivot * Scale);
-				GetDetailBand(Chosen.Index)->AddInstance(FTransform(Rot, Location, Scale), /*bWorldSpace=*/true);
+				GetDetailBand(Pick)->AddInstance(LotRelative * FTransform(T.GetRotation(), FVector(CenterW.X, CenterW.Y, MinZ)), /*bWorldSpace=*/true);
 				continue;
 			}
 		}

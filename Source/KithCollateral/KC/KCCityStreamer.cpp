@@ -1,0 +1,236 @@
+#include "KC/KCCityStreamer.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
+
+AKCCityStreamer::AKCCityStreamer()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent->SetMobility(EComponentMobility::Static);
+#if WITH_EDITORONLY_DATA
+	// It covers the whole planet; it must not stream out with a cell.
+	bIsSpatiallyLoaded = false;
+#endif
+}
+
+TArray<FIntPoint> AKCCityStreamer::TilesAround(const FVector2D& Location, float Radius, float TileSize, const FBox2D& Area)
+{
+	TArray<FIntPoint> Out;
+	const int32 MinX = FMath::FloorToInt((Location.X - Radius) / TileSize), MaxX = FMath::FloorToInt((Location.X + Radius) / TileSize);
+	const int32 MinY = FMath::FloorToInt((Location.Y - Radius) / TileSize), MaxY = FMath::FloorToInt((Location.Y + Radius) / TileSize);
+	for (int32 X = MinX; X <= MaxX; ++X)
+	{
+		for (int32 Y = MinY; Y <= MaxY; ++Y)
+		{
+			const FVector2D Center((X + 0.5f) * TileSize, (Y + 0.5f) * TileSize);
+			if (Area.IsInside(Center) && FVector2D::DistSquared(Center, Location) <= FMath::Square(Radius))
+			{
+				Out.Emplace(X, Y);
+			}
+		}
+	}
+	Out.Sort([&Location, TileSize](const FIntPoint& A, const FIntPoint& B)
+	{
+		return FVector2D::DistSquared((FVector2D(A) + 0.5f) * TileSize, Location) < FVector2D::DistSquared((FVector2D(B) + 0.5f) * TileSize, Location);
+	});
+	return Out;
+}
+
+int32 AKCCityStreamer::TileSeed(const FIntPoint& Tile, int32 WorldSeed)
+{
+	return static_cast<int32>(HashCombine(HashCombine(GetTypeHash(Tile.X), GetTypeHash(Tile.Y)), GetTypeHash(WorldSeed)) & 0x7fffffff);
+}
+
+FVector2D AKCCityStreamer::TileCenter(const FIntPoint& Tile) const
+{
+	return (FVector2D(Tile) + 0.5f) * TileSize;
+}
+
+int32 AKCCityStreamer::GetBuildingCount() const
+{
+	int32 Count = 0;
+	for (const UHierarchicalInstancedStaticMeshComponent* Part : InUse)
+	{
+		Count += Part ? Part->GetInstanceCount() : 0;
+	}
+	return Count;
+}
+
+void AKCCityStreamer::BeginPlay()
+{
+	Super::BeginPlay();
+	// The hand-built city stays as it is: no streamed lot inside any blockout's area.
+	for (TActorIterator<AKCCityBlockout> It(GetWorld()); It; ++It)
+	{
+		const FTransform& T = It->GetActorTransform();
+		const FVector E(It->AreaExtent, 0.f);
+		FBox2D Box(ForceInit);
+		for (const FVector& Corner : { FVector(-E.X, -E.Y, 0.f), FVector(E.X, -E.Y, 0.f), FVector(-E.X, E.Y, 0.f), FVector(E.X, E.Y, 0.f) })
+		{
+			Box += FVector2D(T.TransformPosition(Corner));
+		}
+		Exclusions.Add(Box);
+	}
+}
+
+void AKCCityStreamer::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	TArray<FIntPoint> Loaded;
+	Tiles.GetKeys(Loaded);
+	for (const FIntPoint& Tile : Loaded)
+	{
+		UnloadTile(Tile);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AKCCityStreamer::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (!Camera)
+	{
+		return;
+	}
+	// Camera, not pawn: it follows the player on foot and in any ship.
+	const FVector View = Camera->GetCameraLocation();
+	const float Speed = bHasLastView && DeltaTime > 0.f ? FVector::Dist2D(View, LastViewLocation) / DeltaTime : 0.f;
+	LastViewLocation = View;
+	bHasLastView = true;
+	UpdateAround(View, Speed, TilesPerFrame);
+}
+
+void AKCCityStreamer::UpdateAround(const FVector& Location, float Speed, int32 MaxTiles)
+{
+	const FVector2D Here(Location);
+	const float Radius = LoadRadius + Speed * LookAheadSeconds;
+	auto NearEnoughToTouch = [this, &Here](const FIntPoint& Tile)
+	{
+		const FBox2D Box(FVector2D(Tile) * TileSize, (FVector2D(Tile) + 1.f) * TileSize);
+		return Box.ComputeSquaredDistanceToPoint(Here) <= FMath::Square(CollisionRadius);
+	};
+
+	TArray<FIntPoint> Far;
+	for (TPair<FIntPoint, FTile>& Pair : Tiles)
+	{
+		if (FVector2D::Distance(TileCenter(Pair.Key), Here) > Radius * UnloadMargin)
+		{
+			Far.Add(Pair.Key);
+		}
+		else
+		{
+			SetTileCollision(Pair.Value, NearEnoughToTouch(Pair.Key));
+		}
+	}
+	for (const FIntPoint& Tile : Far)
+	{
+		UnloadTile(Tile);
+	}
+
+	int32 Budget = MaxTiles > 0 ? MaxTiles : MAX_int32;
+	for (const FIntPoint& Tile : TilesAround(Here, Radius, TileSize, PlayableArea))
+	{
+		if (Budget <= 0)
+		{
+			break;
+		}
+		if (!Tiles.Contains(Tile))
+		{
+			LoadTile(Tile);
+			SetTileCollision(Tiles[Tile], NearEnoughToTouch(Tile));
+			--Budget;
+		}
+	}
+}
+
+bool AKCCityStreamer::IsExcluded(const FBox2D& WorldLot) const
+{
+	return !PlayableArea.IsInside(WorldLot) || Exclusions.ContainsByPredicate([&WorldLot](const FBox2D& Box) { return Box.Intersect(WorldLot); });
+}
+
+void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
+{
+	FTile& Loaded = Tiles.Add(Tile);
+	const FVector2D Center = TileCenter(Tile);
+	const int32 Seed = TileSeed(Tile, WorldSeed);
+	FRandomStream Picks(Seed + 104729);
+	// Lots stop half a street short of the tile edge, so neighbouring tiles meet across a full-width street.
+	const FVector2D Half(FMath::Max(1000.f, (TileSize - Layout.StreetWidth) * 0.5f));
+	TMap<int32, UHierarchicalInstancedStaticMeshComponent*> ByMesh;
+	for (const FBox2D& Local : AKCCityBlockout::ComputeLots(Half, Layout, Seed))
+	{
+		const FBox2D Lot(Local.Min + Center, Local.Max + Center);
+		if (IsExcluded(Lot))
+		{
+			continue;
+		}
+		const FVector Ground(Lot.GetCenter(), GroundZ);
+		const float Free = AKCCityBlockout::FreeHeightAt(GetWorld(), Ground, FQuat::Identity, Lot.GetExtent(), MaxHeight, this);
+		FTransform LotRelative;
+		const int32 Pick = AKCCityBlockout::FitDetailBuilding(Buildings, Lot.GetSize(), Free, MinHeight, Picks, LotRelative);
+		if (Pick == INDEX_NONE)
+		{
+			continue;
+		}
+		UHierarchicalInstancedStaticMeshComponent*& Part = ByMesh.FindOrAdd(Pick);
+		if (!Part)
+		{
+			Part = TakeComponent(Buildings[Pick]);
+			Loaded.Parts.Add(Part);
+		}
+		Part->AddInstance(LotRelative * FTransform(Ground), /*bWorldSpace=*/true);
+	}
+}
+
+void AKCCityStreamer::UnloadTile(const FIntPoint& Tile)
+{
+	FTile Removed;
+	if (!Tiles.RemoveAndCopyValue(Tile, Removed))
+	{
+		return;
+	}
+	for (UHierarchicalInstancedStaticMeshComponent* Part : Removed.Parts)
+	{
+		Part->ClearInstances();
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		InUse.Remove(Part);
+		Pool.Add(Part);
+	}
+}
+
+void AKCCityStreamer::SetTileCollision(FTile& Tile, bool bEnable)
+{
+	if (Tile.bCollision == bEnable)
+	{
+		return;
+	}
+	Tile.bCollision = bEnable;
+	for (UHierarchicalInstancedStaticMeshComponent* Part : Tile.Parts)
+	{
+		Part->SetCollisionEnabled(bEnable ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	}
+}
+
+UHierarchicalInstancedStaticMeshComponent* AKCCityStreamer::TakeComponent(UStaticMesh* Mesh)
+{
+	UHierarchicalInstancedStaticMeshComponent* Part = Pool.Num() > 0 ? Pool.Pop() : nullptr;
+	if (!Part)
+	{
+		Part = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+		Part->SetupAttachment(RootComponent);
+		// Static like the rest of the city (lot clearance sweeps only see static geometry).
+		Part->SetMobility(EComponentMobility::Static);
+		Part->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->RegisterComponent();
+	}
+	Part->SetStaticMesh(Mesh);
+	InUse.Add(Part);
+	return Part;
+}
