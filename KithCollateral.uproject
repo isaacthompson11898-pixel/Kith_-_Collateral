@@ -17,6 +17,7 @@
 		{ "Name": "MCPClientToolset", "Enabled": true },
 		{ "Name": "EditorToolset", "Enabled": true },
 		{ "Name": "ChaosVehiclesPlugin", "Enabled": true },
-		{ "Name": "PythonScriptPlugin", "Enabled": true }
+		{ "Name": "PythonScriptPlugin", "Enabled": true },
+		{ "Name": "AnimGenExample", "Enabled": false }
 	]
 }
