@@ -205,7 +205,7 @@ EKCDistrict AKCCityStreamer::ChooseDistrict(float Outskirts, float RollUse, floa
 		: EKCDistrict::Residential;
 }
 
-EKCDistrict AKCCityStreamer::DistrictAt(const FVector2D& Point) const
+FKCDistrictCell AKCCityStreamer::CellAt(const FVector2D& Point) const
 {
 	// Voronoi: each district cell has one centre jittered inside its grid square; a point belongs to the nearest centre.
 	const float Size = FMath::Max(1000.f, Zoning.DistrictSize);
@@ -229,12 +229,54 @@ EKCDistrict AKCCityStreamer::DistrictAt(const FVector2D& Point) const
 			}
 		}
 	}
+	// Rolls are drawn in a fixed order; new ones go last so existing districts keep their types.
 	FRandomStream Rolls(TileSeed(BestCell, WorldSeed + 13));
 	const float RollUse = Rolls.FRand();
 	const float RollMix = Rolls.FRand();
+	const float RollTerrace = Rolls.FRand();
+	const float RollTop = Rolls.FRand();
+	const float RollDeck = Rolls.FRand();
 	float Out, Chance;
 	EvaluateFalloff(BestCenter, Out, Chance);
-	return ChooseDistrict(Out, RollUse, RollMix, Zoning);
+	return ChooseCell(Out, RollUse, RollMix, RollTerrace, RollTop, RollDeck, Zoning);
+}
+
+FKCDistrictCell AKCCityStreamer::ChooseCell(float Outskirts, float RollUse, float RollMix, float RollTerrace, float RollTop, float RollDeck, const FKCZoning& Zone)
+{
+	FKCDistrictCell Cell;
+	Cell.Ground = ChooseDistrict(Outskirts, RollUse, RollMix, Zone);
+	// Terraces rise over the low city's housing, slums and markets: never the core, parks, arenas or the outer belt.
+	const bool bLowCity = Outskirts >= Zone.CoreUntil && Outskirts < Zone.IndustrialFrom
+		&& (Cell.Ground == EKCDistrict::Residential || Cell.Ground == EKCDistrict::Slum || Cell.Ground == EKCDistrict::Market);
+	if (!bLowCity || RollTerrace >= Zone.TerraceShare)
+	{
+		return Cell;
+	}
+	Cell.bTerrace = true;
+	Cell.Ground = EKCDistrict::Undercity;
+	Cell.DeckHeight = FMath::Lerp(Zone.TerraceMinHeight, Zone.TerraceMaxHeight, RollDeck);
+	float Edge = Zone.TopParkShare;
+	if (RollTop < Edge)
+	{
+		Cell.Top = EKCDistrict::Park;
+	}
+	else if (RollTop < (Edge += Zone.TopArenaShare))
+	{
+		Cell.Top = EKCDistrict::Arena;
+	}
+	else if (RollTop < (Edge += Zone.TopMarketShare))
+	{
+		Cell.Top = EKCDistrict::Market;
+	}
+	else if (RollTop < (Edge += Zone.TopIndustrialShare))
+	{
+		Cell.Top = EKCDistrict::Industrial;
+	}
+	else
+	{
+		Cell.Top = EKCDistrict::Residential;
+	}
+	return Cell;
 }
 
 void AKCCityStreamer::ComposeShape(EKCShape Shape, const FVector2D& PlotSize, float Height, FRandomStream& Stream, TArray<FKCShapePart>& Out)
@@ -332,14 +374,14 @@ void AKCCityStreamer::ComposeShape(EKCShape Shape, const FVector2D& PlotSize, fl
 	}
 }
 
-bool AKCCityStreamer::BuildShape(const FBox2D& Plot, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere, float Footprint,
+bool AKCCityStreamer::BuildShape(const FBox2D& Plot, float BaseZ, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere, float Footprint,
 	FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
 {
 	const int32 Facades = FMath::Min3(BoxPieces.Num(), RoundPieces.Num(), PrismPieces.Num());
 	const EKCShape Shape = Rules.Shapes[Picks.RandRange(0, Rules.Shapes.Num() - 1)];
 	const int32 Facade = Facades > 0 ? Picks.RandRange(0, Facades - 1) : 0;
 	const FVector2D Size = Plot.GetSize() * Footprint;
-	const FVector Ground(Plot.GetCenter(), GroundZ);
+	const FVector Ground(Plot.GetCenter(), BaseZ);
 	const float Limit = FMath::Min(HeightCap, AKCCityBlockout::FreeHeightAt(GetWorld(), Ground, FQuat::Identity, Plot.GetExtent(), HeightCap, this));
 	// Mostly mid-rise with the odd tall one, and never thinner than about 1:8.
 	const float Height = FMath::Min(FMath::Lerp(MinHeightHere, Limit, FMath::Pow(Picks.FRand(), 1.5f)), Size.GetMin() * 8.f);
@@ -374,10 +416,10 @@ bool AKCCityStreamer::BuildShape(const FBox2D& Plot, const FKCDistrictProfile& R
 	return true;
 }
 
-bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere,
+bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere,
 	float Footprint, FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
 {
-	const FVector Ground(Plot.GetCenter(), GroundZ);
+	const FVector Ground(Plot.GetCenter(), BaseZ);
 	const float Free = AKCCityBlockout::FreeHeightAt(GetWorld(), Ground, FQuat::Identity, Plot.GetExtent(), HeightCap, this);
 	FTransform PlotRelative;
 	const int32 Pick = AKCCityBlockout::FitDetailBuilding(Meshes, Plot.GetSize() * Footprint, Free, MinHeightHere, Picks, PlotRelative);
@@ -396,6 +438,23 @@ bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, TConstArrayView<TObjectPtr<U
 	return true;
 }
 
+void AKCCityStreamer::AddBox(UStaticMesh* Mesh, const FBox& World, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	if (!Mesh)
+	{
+		return;
+	}
+	const FBox Bounds = Mesh->GetBoundingBox();
+	const FVector Scale = World.GetSize() / Bounds.GetSize();
+	UHierarchicalInstancedStaticMeshComponent*& Component = ByMesh.FindOrAdd(Mesh);
+	if (!Component)
+	{
+		Component = TakeComponent(Mesh);
+		Into.Parts.Add(Component);
+	}
+	Component->AddInstance(FTransform(FQuat::Identity, World.GetCenter() - Bounds.GetCenter() * Scale, Scale), /*bWorldSpace=*/true);
+}
+
 void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 {
 	FTile& Loaded = Tiles.Add(Tile);
@@ -408,43 +467,33 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 	FKCDistrictProfile General;
 	General.MinHeight = MinHeight;
 	General.MaxHeight = MaxHeight;
-	for (const FBox2D& Local : AKCCityBlockout::ComputeLots(Half, Layout, Seed))
+	auto RulesFor = [this, &General](EKCDistrict District) -> const FKCDistrictProfile&
 	{
-		const FBox2D Lot(Local.Min + Center, Local.Max + Center);
-		const FKCDistrictProfile* Found = Districts.Find(DistrictAt(Lot.GetCenter()));
-		const FKCDistrictProfile& Rules = Found ? *Found : General;
-		// Metropolis falloff: fewer, lower, smaller buildings away from the centre. Rolled before any skip so a tile's
-		// random sequence never depends on what else is in the level.
-		float Out, Chance;
-		EvaluateFalloff(Lot.GetCenter(), Out, Chance);
-		const bool bBuild = Picks.FRand() < Chance * Rules.Density;
-		if (!bBuild || !Rules.bBuild || IsExcluded(Lot))
-		{
-			continue;
-		}
+		const FKCDistrictProfile* Found = Districts.Find(District);
+		return Found ? *Found : General;
+	};
+	UStaticMesh* Deck = DeckPiece ? DeckPiece.Get() : BoxPieces.Num() > 0 ? BoxPieces[0].Get() : nullptr;
+
+	// Builds one layer of a lot (split into plots if the district says so) on BaseZ; returns how many buildings went up.
+	auto BuildLayer = [&](const FBox2D& Lot, const FKCDistrictProfile& Rules, float BaseZ, float Cap, float Out, bool bSplit)
+	{
 		const TConstArrayView<TObjectPtr<UStaticMesh>> Meshes = Rules.Buildings.Num() > 0 ? Rules.Buildings : Buildings;
-		const float Cap = FMath::Min(FMath::Lerp(MaxHeight, EdgeMaxHeight, Out), Rules.MaxHeight);
-		const float MinHere = FMath::Min(Rules.MinHeight, Cap * 0.5f);
+		const float MinHere = FMath::Max(FMath::Min(Rules.MinHeight, Cap * 0.5f), Rules.MinFill * Cap);
 		const float Footprint = FMath::Lerp(1.f, EdgeFootprint, Out) * Rules.Footprint;
+		int32 Built = 0;
 		// A plot gets a composed shape (L, T, round, ...) or a pack building, per the district's mix.
 		auto Place = [&](const FBox2D& Plot)
 		{
 			const bool bShape = Rules.ShapeShare > 0.f && Rules.Shapes.Num() > 0 && Picks.FRand() < Rules.ShapeShare;
-			if (bShape)
-			{
-				BuildShape(Plot, Rules, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
-			}
-			else
-			{
-				BuildPlot(Plot, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
-			}
+			Built += bShape ? BuildShape(Plot, BaseZ, Rules, Cap, MinHere, Footprint, Picks, ByMesh, Loaded)
+				: BuildPlot(Plot, BaseZ, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
 		};
-		if (Rules.Plots <= 1)
+		if (!bSplit || Rules.Plots <= 1)
 		{
 			Place(Lot);
-			continue;
+			return Built;
 		}
-		// Split into a grid of small plots with alleys between (slums, markets).
+		// Split into a grid of small plots with alleys between (slums, markets, the undercity).
 		const FVector2D Step = (Lot.GetSize() + FVector2D(Rules.AlleyWidth)) / Rules.Plots;
 		for (int32 X = 0; X < Rules.Plots; ++X)
 		{
@@ -457,6 +506,63 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 					Place(Plot);
 				}
 			}
+		}
+		return Built;
+	};
+
+	for (const FBox2D& Local : AKCCityBlockout::ComputeLots(Half, Layout, Seed))
+	{
+		const FBox2D Lot(Local.Min + Center, Local.Max + Center);
+		const FKCDistrictCell Cell = CellAt(Lot.GetCenter());
+		const FKCDistrictProfile& Rules = RulesFor(Cell.Ground);
+		// Metropolis falloff: fewer, lower, smaller buildings away from the centre. Every roll here is drawn before any
+		// skip so a tile's random sequence never depends on what else is in the level.
+		float Out, Chance;
+		EvaluateFalloff(Lot.GetCenter(), Out, Chance);
+		const bool bBuild = Picks.FRand() < Chance * Rules.Density;
+		const float Cap = FMath::Lerp(MaxHeight, EdgeMaxHeight, Out);
+		if (!Cell.bTerrace)
+		{
+			if (bBuild && Rules.bBuild && !IsExcluded(Lot))
+			{
+				BuildLayer(Lot, Rules, GroundZ, FMath::Min(Cap, Rules.MaxHeight), Out, true);
+			}
+			continue;
+		}
+
+		// Terrace: a deck over the lot and half the streets around it (neighbouring lots' decks meet over the street),
+		// then either one two-level building through it, or the undercity below and the top district above.
+		const FKCDistrictProfile& Top = RulesFor(Cell.Top);
+		const bool bTwoLevel = Picks.FRand() < Zoning.TwoLevelShare;
+		const bool bTopBuild = Picks.FRand() < Chance * Top.Density;
+		if (IsExcluded(Lot))
+		{
+			continue;
+		}
+		const float DeckTop = GroundZ + Cell.DeckHeight;
+		const FBox2D DeckArea = Lot.ExpandBy(Layout.Pavement + Layout.StreetWidth * 0.5f);
+		AddBox(Deck, FBox(FVector(DeckArea.Min, DeckTop - DeckThickness), FVector(DeckArea.Max, DeckTop)), ByMesh, Loaded);
+		if (bTwoLevel && Top.bBuild)
+		{
+			// One building from the ground to well above the deck: a street level at its foot and another on the deck.
+			FKCDistrictProfile Through = Top;
+			Through.MinHeight = Cell.DeckHeight + 1000.f;
+			Through.MinFill = 0.f;
+			BuildLayer(Lot, Through, GroundZ, Cell.DeckHeight + FMath::Min(Cap, Top.MaxHeight), Out, false);
+			continue;
+		}
+		const float Headroom = Cell.DeckHeight - DeckThickness - 100.f;
+		const int32 Below = bBuild && Rules.bBuild ? BuildLayer(Lot, Rules, GroundZ, FMath::Min(Headroom, Rules.MaxHeight), Out, true) : 0;
+		if (Below == 0)
+		{
+			// Nothing underneath holds this part of the deck up: a column does.
+			const FVector2D C = Lot.GetCenter();
+			const FVector2D W(ColumnWidth * 0.5f);
+			AddBox(Deck, FBox(FVector(C - W, GroundZ), FVector(C + W, DeckTop - DeckThickness)), ByMesh, Loaded);
+		}
+		if (bTopBuild && Top.bBuild)
+		{
+			BuildLayer(Lot, Top, DeckTop, FMath::Min(Cap, Top.MaxHeight), Out, true);
 		}
 	}
 }

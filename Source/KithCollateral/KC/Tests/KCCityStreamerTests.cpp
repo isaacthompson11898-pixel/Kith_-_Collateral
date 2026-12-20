@@ -264,6 +264,8 @@ bool FKCStreamerZoningTest::RunTest(const FString& Parameters)
 	{
 		Streamer->Districts.Add(D).bBuild = false;
 	}
+	// Terraces off: this checks ground districts only (terraced cells turn their ground into undercity).
+	Streamer->Zoning.TerraceShare = 0.f;
 	FKCDistrictProfile& Slum = Streamer->Districts.Add(EKCDistrict::Slum);
 	Slum.Plots = 3;
 	Slum.MaxHeight = 1500.f;
@@ -393,6 +395,106 @@ bool FKCStreamerShapesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("shapes were built"), Pieces > 50);
 	TestTrue(TEXT("boxes, rounds and prisms all used"), Used.Contains(Cube) && Used.Contains(Cylinder) && Used.Contains(Prism));
 	TestTrue(TEXT("no piece sinks below the ground"), bAbove);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerTerracesTest, "KithCollateral.Streamer.Terraces",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
+{
+	FKCZoning Zone;
+	// Low-city housing raised: undercity below, deck 10-20 storeys up, a top district chosen by its roll.
+	const FKCDistrictCell Raised = AKCCityStreamer::ChooseCell(0.3f, 0.9f, 0.9f, 0.f, 0.f, 0.5f, Zone);
+	TestTrue(TEXT("low-city cell can be a terrace"), Raised.bTerrace && Raised.Ground == EKCDistrict::Undercity);
+	TestTrue(TEXT("deck inside the skyline band"), Raised.DeckHeight >= Zone.TerraceMinHeight && Raised.DeckHeight <= Zone.TerraceMaxHeight);
+	TestEqual(TEXT("lowest top roll is a park"), Raised.Top, EKCDistrict::Park);
+	TestEqual(TEXT("highest top roll is housing"), AKCCityStreamer::ChooseCell(0.3f, 0.9f, 0.9f, 0.f, 0.99f, 0.5f, Zone).Top, EKCDistrict::Residential);
+	TestFalse(TEXT("core is never terraced"), AKCCityStreamer::ChooseCell(0.f, 0.9f, 0.9f, 0.f, 0.f, 0.5f, Zone).bTerrace);
+	TestFalse(TEXT("outer belt is never terraced"), AKCCityStreamer::ChooseCell(0.9f, 0.9f, 0.9f, 0.f, 0.f, 0.5f, Zone).bTerrace);
+	TestFalse(TEXT("parks are never terraced"), AKCCityStreamer::ChooseCell(0.3f, 0.01f, 0.9f, 0.f, 0.f, 0.5f, Zone).bTerrace);
+	TestFalse(TEXT("roll above the share stays on the ground"), AKCCityStreamer::ChooseCell(0.3f, 0.9f, 0.9f, 0.99f, 0.f, 0.5f, Zone).bTerrace);
+
+	// In a world where every low-city district is a housing terrace.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	AStaticMeshActor* Ground = World->SpawnActor<AStaticMeshActor>(FVector(0.f, 0.f, -50.f), FRotator::ZeroRotator);
+	Ground->GetStaticMeshComponent()->SetStaticMesh(Cube);
+	Ground->SetActorScale3D(FVector(60000.f, 60000.f, 1.f));
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
+	Streamer->LoadRadius = 300000.f;
+	Streamer->DeckPiece = Cube;
+	Streamer->Zoning.TerraceShare = 1.f;
+	Streamer->Zoning.TopParkShare = Streamer->Zoning.TopArenaShare = Streamer->Zoning.TopMarketShare = Streamer->Zoning.TopIndustrialShare = 0.f;
+	Streamer->Zoning.TwoLevelShare = 0.3f;
+	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena })
+	{
+		Streamer->Districts.Add(D).bBuild = false;
+	}
+	FKCDistrictProfile& Under = Streamer->Districts.Add(EKCDistrict::Undercity);
+	Under.Buildings = { Cylinder };
+	Under.Plots = 2;
+	Under.MinHeight = 300.f;
+	FKCDistrictProfile& Housing = Streamer->Districts.Add(EKCDistrict::Residential);
+	Housing.Buildings = { Cylinder };
+	Housing.MaxHeight = 3000.f;
+	World->BeginPlay();
+	Streamer->UpdateAround(FVector(900000.f, 0.f, 0.f), 0.f, 0);
+
+	int32 Decks = 0, Below = 0, OnDeck = 0, Through = 0, Wrong = 0;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		for (int32 i = 0; Part && i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			const FBox Box = Part->GetStaticMesh()->GetBoundingBox().TransformBy(Xf);
+			const FKCDistrictCell Cell = Streamer->CellAt(FVector2D(Box.GetCenter()));
+			if (!Cell.bTerrace)
+			{
+				continue;
+			}
+			const float DeckTop = Streamer->GroundZ + Cell.DeckHeight;
+			if (Part->GetStaticMesh() == Cube)
+			{
+				// Deck slabs end at the deck top; columns stop under it.
+				Decks += FMath::IsNearlyEqual(Box.Max.Z, DeckTop, 1.f);
+				Wrong += Box.Max.Z > DeckTop + 1.f;
+				continue;
+			}
+			if (FMath::IsNearlyEqual(Box.Min.Z, DeckTop, 1.f))
+			{
+				++OnDeck;
+			}
+			else if (Box.Max.Z <= DeckTop - Streamer->DeckThickness + 1.f)
+			{
+				++Below;
+			}
+			else if (Box.Min.Z <= Streamer->GroundZ + 1.f && Box.Max.Z >= DeckTop + 1000.f)
+			{
+				++Through;
+			}
+			else
+			{
+				++Wrong;
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("decks %d, undercity %d, on deck %d, two-level %d, misplaced %d"), Decks, Below, OnDeck, Through, Wrong));
+	TestTrue(TEXT("terrace decks were laid"), Decks > 10);
+	TestTrue(TEXT("undercity packed below the decks"), Below > 10);
+	TestTrue(TEXT("buildings stand on the decks"), OnDeck > 10);
+	TestTrue(TEXT("some buildings rise through the deck"), Through > 0);
+	// A plot at a lot's corner can sit just over a district edge and be judged against the neighbour's deck height.
+	TestTrue(TEXT("nothing cuts through a deck by accident"), Wrong <= (Decks + Below + OnDeck + Through) / 30);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

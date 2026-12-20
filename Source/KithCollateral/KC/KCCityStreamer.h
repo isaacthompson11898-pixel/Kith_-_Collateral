@@ -20,6 +20,7 @@ enum class EKCDistrict : uint8
 	DataCenter,
 	Park,
 	Arena,
+	Undercity,	// Kowloon-style slum packed under a terrace deck
 };
 
 /** Building footprints composed from box, round and prism pieces (phase 2). */
@@ -87,6 +88,10 @@ struct KITHCOLLATERAL_API FKCDistrictProfile
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District")
 	TArray<EKCShape> Shapes;
 
+	/** Buildings here are at least this share of the height available (e.g. 0.75 packs the undercity up to the deck). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (ClampMin = "0", ClampMax = "1"))
+	float MinFill = 0.f;
+
 	/** Share of each plot a building may cover (1 = fill it). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (ClampMin = "0.1", ClampMax = "1"))
 	float Footprint = 1.f;
@@ -130,6 +135,56 @@ struct KITHCOLLATERAL_API FKCZoning
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning", meta = (ClampMin = "0", ClampMax = "1"))
 	float IndustrialShare = 0.55f;
+
+	/** Share of low-city districts (residential, slum, market) raised into terraces: a deck over the district with
+	 *  an undercity below and a new district on top. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float TerraceShare = 0.35f;
+
+	/** Deck height range: 10 to 20 storeys, so terraces sit inside the skyline rather than above it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (Units = "cm"))
+	float TerraceMinHeight = 3200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (Units = "cm"))
+	float TerraceMaxHeight = 6400.f;
+
+	/** Share of terrace plots with one building rising from the ground through the deck (two street levels, Chongqing-style). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float TwoLevelShare = 0.15f;
+
+	/** What's on top of a terrace: shares of parks (leisure), arenas (sport), markets and manufacturing; the rest residential. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float TopParkShare = 0.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float TopArenaShare = 0.08f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float TopMarketShare = 0.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float TopIndustrialShare = 0.15f;
+};
+
+/** One district cell: its ground district and, if terraced, the deck and what's on top. */
+USTRUCT(BlueprintType)
+struct KITHCOLLATERAL_API FKCDistrictCell
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Zoning")
+	EKCDistrict Ground = EKCDistrict::Core;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Zoning")
+	bool bTerrace = false;
+
+	/** District on the deck (terraces only). */
+	UPROPERTY(BlueprintReadOnly, Category = "Zoning")
+	EKCDistrict Top = EKCDistrict::Residential;
+
+	/** Deck top above the ground (terraces only). */
+	UPROPERTY(BlueprintReadOnly, Category = "Zoning", meta = (Units = "cm"))
+	float DeckHeight = 0.f;
 };
 
 /** Spare instanced components for one mesh. */
@@ -150,7 +205,8 @@ struct FKCStreamerPool
  * Around CityCenter the city fades from full-height, every-lot blocks to a sparse scatter of small buildings at the edge;
  * noise bends the outline into lobes and gathers outskirts buildings into settlements. Zoning splits the city into
  * districts (core, residential, slum, market, industrial, data centre, park, arena), each building its own way,
- * mixing pack buildings with composed shapes (L, T, triangle, round, podium towers, setbacks).
+ * mixing pack buildings with composed shapes (L, T, triangle, round, podium towers, setbacks). Some low-city districts
+ * are terraces: a deck 10-20 storeys up with its own district on top and a Kowloon-style undercity below.
  * Ground-level blockouts that have buildings are left alone; clear one to let the streamer build there instead.
  * shortcut: flat ground at GroundZ and pack buildings only; add ground probing, roads and props when districts are designed.
  */
@@ -177,9 +233,16 @@ public:
 	/** District type for a cell at Outskirts (0..1) given the cell's two fixed random rolls (0..1). Pure so it can be tested. */
 	static EKCDistrict ChooseDistrict(float Outskirts, float RollUse, float RollMix, const FKCZoning& Zoning);
 
-	/** The district at world XY Point (nearest district cell centre). */
+	/** Raises a ground district into a terrace (undercity below, Top district on a deck DeckHeight up) from the cell's fixed rolls. Pure so it can be tested. */
+	static FKCDistrictCell ChooseCell(float Outskirts, float RollUse, float RollMix, float RollTerrace, float RollTop, float RollDeck, const FKCZoning& Zoning);
+
+	/** The district cell at world XY Point (nearest district cell centre). */
 	UFUNCTION(BlueprintPure, Category = "City Streamer|Zoning")
-	EKCDistrict DistrictAt(const FVector2D& Point) const;
+	FKCDistrictCell CellAt(const FVector2D& Point) const;
+
+	/** The ground-level district at world XY Point. */
+	UFUNCTION(BlueprintPure, Category = "City Streamer|Zoning")
+	EKCDistrict DistrictAt(const FVector2D& Point) const { return CellAt(Point).Ground; }
 
 	/** The same tile always gets the same seed. */
 	static int32 TileSeed(const FIntPoint& Tile, int32 WorldSeed);
@@ -252,6 +315,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Shapes")
 	TArray<TObjectPtr<UStaticMesh>> PrismPieces;
 
+	/** Terrace deck slab (a 100 cm centred piece); empty = the first box piece. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces")
+	TObjectPtr<UStaticMesh> DeckPiece;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
+	float DeckThickness = 300.f;
+
+	/** Columns hold the deck up where the undercity leaves a plot empty. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
+	float ColumnWidth = 400.f;
+
 	/** Per-district building rules; a district with no entry builds like the general city (Buildings, full lots). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Zoning")
 	TMap<EKCDistrict, FKCDistrictProfile> Districts;
@@ -313,11 +387,13 @@ private:
 	void SetTileCollision(FTile& Tile, bool bEnable);
 	UHierarchicalInstancedStaticMeshComponent* TakeComponent(UStaticMesh* Mesh);
 	FVector2D TileCenter(const FIntPoint& Tile) const;
+	/** Adds a box piece instance filling World (min/max) to the tile. */
+	void AddBox(UStaticMesh* Mesh, const FBox& World, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	/** Builds a composed shape on one plot; false if there's no room or no pieces. */
-	bool BuildShape(const FBox2D& Plot, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere, float Footprint,
+	bool BuildShape(const FBox2D& Plot, float BaseZ, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere, float Footprint,
 		FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	/** Builds one plot (world XY box) with the given meshes and limits; false if nothing fitted. */
-	bool BuildPlot(const FBox2D& Plot, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere, float Footprint,
+	bool BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere, float Footprint,
 		FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	bool IsExcluded(const FBox2D& WorldLot) const;
 
