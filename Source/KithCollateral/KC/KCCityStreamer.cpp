@@ -231,7 +231,7 @@ void AKCCityStreamer::UnloadTile(const FIntPoint& Tile)
 		Part->ClearInstances();
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		InUse.Remove(Part);
-		Pool.Add(Part);
+		Pool.FindOrAdd(Part->GetStaticMesh()).Spare.Add(Part);
 	}
 }
 
@@ -250,18 +250,20 @@ void AKCCityStreamer::SetTileCollision(FTile& Tile, bool bEnable)
 
 UHierarchicalInstancedStaticMeshComponent* AKCCityStreamer::TakeComponent(UStaticMesh* Mesh)
 {
-	UHierarchicalInstancedStaticMeshComponent* Part = Pool.Num() > 0 ? Pool.Pop() : nullptr;
+	FKCStreamerPool* Spares = Pool.Find(Mesh);
+	UHierarchicalInstancedStaticMeshComponent* Part = Spares && Spares->Spare.Num() > 0 ? Spares->Spare.Pop() : nullptr;
 	if (!Part)
 	{
 		Part = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
 		Part->SetupAttachment(RootComponent);
-		// Static like the rest of the city (lot clearance sweeps only see static geometry).
+		// Static like the rest of the city, so the mesh must be set before registering: a registered static
+		// component refuses mesh changes during play.
 		Part->SetMobility(EComponentMobility::Static);
+		Part->SetStaticMesh(Mesh);
 		Part->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->RegisterComponent();
 	}
-	Part->SetStaticMesh(Mesh);
 	InUse.Add(Part);
 	return Part;
 }

@@ -95,6 +95,15 @@ bool FKCStreamerWorldTest::RunTest(const FString& Parameters)
 	const int32 NearTiles = Streamer->GetLoadedTileCount();
 	const FVector First = InstanceSum(Streamer, Watch, FirstCount, bInside, bOut, Streamer->PlayableArea, Keepout);
 	TestTrue(TEXT("tiles around the start were built"), NearTiles > 4 && FirstCount > 20);
+	// Once play has begun a static component can't take a mesh after registering; every part must still have one.
+	TestTrue(TEXT("streamer has begun play"), Streamer->HasActorBegunPlay());
+	bool bAllMeshed = true;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		bAllMeshed &= !Part || Part->GetStaticMesh() != nullptr;
+	}
+	TestTrue(TEXT("every building component has its mesh"), bAllMeshed);
 
 	// Fly 5 km away: the start tiles unload; come back: they rebuild identically.
 	Streamer->UpdateAround(FVector(500000.f, 0.f, 0.f), 0.f, 0);
@@ -104,6 +113,11 @@ bool FKCStreamerWorldTest::RunTest(const FString& Parameters)
 	const FVector Again = InstanceSum(Streamer, Watch, AgainCount, bInside, bOut, Streamer->PlayableArea, Keepout);
 	TestEqual(TEXT("revisited tiles get the same buildings"), AgainCount, FirstCount);
 	TestTrue(TEXT("in the same places"), Again.Equals(First, 1.f));
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		TestTrue(TEXT("reused components keep a mesh"), !Part || Part->GetStaticMesh() != nullptr);
+	}
 	TestTrue(TEXT("never outside the playable area"), bInside);
 	TestTrue(TEXT("never inside the hand-built blockout"), bOut);
 

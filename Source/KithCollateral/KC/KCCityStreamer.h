@@ -8,6 +8,16 @@
 class UHierarchicalInstancedStaticMeshComponent;
 class UStaticMesh;
 
+/** Spare instanced components for one mesh. */
+USTRUCT()
+struct FKCStreamerPool
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Spare;
+};
+
 /**
  * Procedural city beyond the hand-built core, generated in tiles only when the player comes near (Minecraft-style chunks).
  * Each tile's buildings come from a seed made of its grid coordinates, so a tile left behind and revisited rebuilds
@@ -152,9 +162,9 @@ private:
 	bool IsExcluded(const FBox2D& WorldLot) const;
 
 	TMap<FIntPoint, FTile> Tiles;
-	/** Emptied components kept for reuse. */
+	/** Emptied components kept for reuse, by mesh: a static component's mesh can't change once registered in play. */
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Pool;
+	TMap<TObjectPtr<UStaticMesh>, FKCStreamerPool> Pool;
 	/** Keeps the tile components referenced for GC (FTile isn't a UStruct). */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> InUse;
