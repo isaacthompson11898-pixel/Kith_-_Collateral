@@ -274,8 +274,9 @@ struct FKCStreamerPool
  * mixing pack buildings with composed shapes (L, T, triangle, round, podium towers, setbacks). Some low-city districts
  * are terraces: a deck 10-20 storeys up with its own district on top, a Kowloon-style undercity below and switchback
  * ramps from the street up to the deck. A patchy upper layer of terraces ~40 storeys up, split into sections by roadways,
- * sits over some of them and over plain districts. Decks stand on a column grid (or the buildings under them); open
- * edges are pulled back to the pavement and carry an edge beam and a railing.
+ * sits over some of them and over plain districts. Decks are built like the hand-built megastructure terraces: thick
+ * slabs carried by the buildings packed under them, with an arch under each open edge and a pier only where a lot has
+ * nothing else holding it up; open edges are pulled back to the pavement and carry an edge beam and a railing.
  * Ground-level blockouts that have buildings are left alone; clear one to let the streamer build there instead.
  * shortcut: flat ground at GroundZ and pack buildings only; add ground probing, roads and props when districts are designed.
  */
@@ -399,16 +400,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces")
 	TObjectPtr<UStaticMesh> DeckPiece;
 
+	/** Lower deck slab depth; thick like the hand-built megastructure decks (~6.6 m at their lowest level). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
-	float DeckThickness = 300.f;
+	float DeckThickness = 600.f;
 
-	/** Deck columns: on a world-aligned grid ColumnSpacing apart, plus a line along every open deck edge, wherever no
-	 *  building already stands under the deck (buildings carry it, Kowloon-style) and never out in a street. */
+	/** Upper deck slab depth (the hand-built decks higher up are 20-37 m deep). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
-	float ColumnWidth = 60.f;
+	float UpperDeckThickness = 1500.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm", ClampMin = "300"))
-	float ColumnSpacing = 1000.f;
+	/** Decks are carried the way the hand-built terraces are: by the buildings packed under them, and by an arch spanning
+	 *  each open edge (feet at the edge's ends). This mesh spans its X axis and rises along Z; empty = no arches. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces")
+	TObjectPtr<UStaticMesh> ArchPiece;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
+	float ArchDepth = 300.f;
+
+	/** Open edges in line are joined into one run and spanned by arches no longer than this. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm", ClampMin = "1000"))
+	float ArchMaxSpan = 15000.f;
+
+	/** A lot with nothing under its deck (no building, no ramp) gets one pier this wide at its centre. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
+	float PierWidth = 800.f;
 
 	/** Open deck edges (nothing beyond at the same level) get an edge beam this deep under the deck and a railing on it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))

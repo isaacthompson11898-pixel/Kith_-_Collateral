@@ -758,6 +758,10 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 		}
 	}
 
+	// Open deck edges waiting for arches: a line (Axis, Line) from From to To, under an edge beam at Top, feet at Foot.
+	struct FArchRun { int32 Axis; float Line, From, To, Top, Foot; };
+	TArray<FArchRun> ArchRuns;
+
 	// Pass 2: build. Rolls are drawn in the same order as always, so tiles keep their buildings.
 	for (const FLotPlan& Plan : Plans)
 	{
@@ -796,14 +800,14 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 
 		const float LowerDeckTop = GroundZ + Cell.DeckHeight;
 		const float UpperDeckTop = GroundZ + Cell.UpperDeckHeight;
-		const float UpperBottom = bUpper ? UpperDeckTop - DeckThickness : TNumericLimits<float>::Max();
+		const float UpperBottom = bUpper ? UpperDeckTop - UpperDeckThickness : TNumericLimits<float>::Max();
 		// Height a layer standing on Base may use: its own limit, and never into the upper deck.
 		auto Room = [&](float Base, float Limit) { return FMath::Min(Limit, UpperBottom - Base - 100.f); };
-		// A deck over Area with its top at DeckTopZ. As a stairwell it keeps only the ring around the lot, and a ramp
-		// climbs to it from FromZ; returns whether it became one (only when the deck surrounds the whole lot).
-		auto LayDeck = [&](const FBox2D& Area, float DeckTopZ, bool bStairwell, float FromZ)
+		// A deck Thick deep over Area with its top at DeckTopZ. As a stairwell it keeps only the ring around the lot, and a
+		// ramp climbs to it from FromZ; returns whether it became one (only when the deck surrounds the whole lot).
+		auto LayDeck = [&](const FBox2D& Area, float DeckTopZ, float Thick, bool bStairwell, float FromZ)
 		{
-			const float Z0 = DeckTopZ - DeckThickness;
+			const float Z0 = DeckTopZ - Thick;
 			const bool bRing = bStairwell && Area.Min.X <= Lot.Min.X && Area.Min.Y <= Lot.Min.Y && Area.Max.X >= Lot.Max.X && Area.Max.Y >= Lot.Max.Y;
 			if (!bRing)
 			{
@@ -819,8 +823,9 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 			PlaceParts(Ramp, FVector(Lot.GetCenter(), FromZ), Deck, ByMesh, Loaded);
 			return true;
 		};
-		// Open edges: an edge beam under the deck and a railing on top, in panels no longer than the railing piece.
-		auto Edges = [&](const FBox2D& Area, uint8 Open, float DeckTopZ)
+		// Open edges, built like the hand-built terraces: an edge beam under the deck, a railing on top (panels no longer
+		// than the railing piece) and an arch spanning the edge, its feet on whatever is below at the edge's ends.
+		auto Edges = [&](const FBox2D& Area, uint8 Open, float DeckTopZ, float Thick, TFunctionRef<float(const FVector2D&)> BaseAt)
 		{
 			for (int32 Side = 0; Side < 4; ++Side)
 			{
@@ -833,15 +838,25 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 				const float Edge = bMax ? Area.Max[Axis] : Area.Min[Axis];
 				const float From = Area.Min[1 - Axis], To = Area.Max[1 - Axis];
 				const float Inward = bMax ? -1.f : 1.f;
+				const float BeamBottom = DeckTopZ - Thick - EdgeBeamDepth;
 				// Edge beam: 60 cm wide, just inside the edge.
 				FVector BeamMin, BeamMax;
 				BeamMin[Axis] = FMath::Min(Edge, Edge + Inward * 60.f);
 				BeamMax[Axis] = FMath::Max(Edge, Edge + Inward * 60.f);
 				BeamMin[1 - Axis] = From;
 				BeamMax[1 - Axis] = To;
-				BeamMin.Z = DeckTopZ - DeckThickness - EdgeBeamDepth;
-				BeamMax.Z = DeckTopZ - DeckThickness;
+				BeamMin.Z = BeamBottom;
+				BeamMax.Z = DeckTopZ - Thick;
 				AddBox(Deck, FBox(BeamMin, BeamMax), ByMesh, Loaded);
+				if (ArchPiece)
+				{
+					// Arches are laid after all lots, once edges in line are joined into long runs (see below).
+					FVector2D EndA, EndB;
+					EndA[Axis] = EndB[Axis] = Edge + Inward * ArchDepth * 0.5f;
+					EndA[1 - Axis] = From;
+					EndB[1 - Axis] = To;
+					ArchRuns.Add({ Axis, Edge + Inward * ArchDepth * 0.5f, From, To, BeamBottom, FMath::Max(BaseAt(EndA), BaseAt(EndB)) });
+				}
 				if (!RailingPiece)
 				{
 					continue;
@@ -862,50 +877,14 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 				PlaceParts(Rail, FVector::ZeroVector, RailingPiece, ByMesh, Loaded);
 			}
 		};
-		// Columns under a deck: grid points (and a line just inside each open edge) over the lot or its pavement,
-		// not where a building already carries the deck or the lot is a stairwell; each stands on whatever is below.
-		auto Columns = [&](const FBox2D& Area, uint8 Open, float Bottom, const TArray<FBox2D>& Carried, bool bStairwell, TFunctionRef<float(const FVector2D&)> BaseAt)
+		// A lot whose deck nothing else carries (no building under it, not a stairwell) gets one pier at its centre.
+		auto Pier = [&](float Bottom, bool bCarried, float BaseZ)
 		{
-			const FBox2D Ground = Lot.ExpandBy(Layout.Pavement);
-			TArray<FVector2D> Points;
-			const FBox2D Inner = Area.ExpandBy(-50.f);
-			for (int32 X = FMath::CeilToInt(Inner.Min.X / ColumnSpacing); X * ColumnSpacing <= Inner.Max.X; ++X)
+			const FVector2D C = Lot.GetCenter();
+			const FVector2D W(PierWidth * 0.5f);
+			if (!bCarried && Bottom - BaseZ > 100.f)
 			{
-				for (int32 Y = FMath::CeilToInt(Inner.Min.Y / ColumnSpacing); Y * ColumnSpacing <= Inner.Max.Y; ++Y)
-				{
-					Points.Emplace(X * ColumnSpacing, Y * ColumnSpacing);
-				}
-			}
-			for (int32 Side = 0; Side < 4; ++Side)
-			{
-				if (!(Open & (1 << Side)))
-				{
-					continue;
-				}
-				const int32 Axis = Side / 2;
-				const float Line = Side % 2 == 1 ? Inner.Max[Axis] : Inner.Min[Axis];
-				const int32 Count = FMath::Max(1, FMath::CeilToInt((Inner.Max[1 - Axis] - Inner.Min[1 - Axis]) / ColumnSpacing));
-				for (int32 K = 0; K <= Count; ++K)
-				{
-					FVector2D P;
-					P[Axis] = Line;
-					P[1 - Axis] = FMath::Lerp(Inner.Min[1 - Axis], Inner.Max[1 - Axis], float(K) / Count);
-					Points.Add(P);
-				}
-			}
-			const FVector2D W(ColumnWidth * 0.5f);
-			for (const FVector2D& P : Points)
-			{
-				if (!Ground.IsInside(P) || (bStairwell && Lot.IsInside(P))
-					|| Carried.ContainsByPredicate([&P](const FBox2D& F) { return F.IsInside(P); }))
-				{
-					continue;
-				}
-				const float From = BaseAt(P);
-				if (From < Bottom - 100.f)
-				{
-					AddBox(Deck, FBox(FVector(P - W, From), FVector(P + W, Bottom)), ByMesh, Loaded);
-				}
+				AddBox(Deck, FBox(FVector(C - W, BaseZ), FVector(C + W, Bottom)), ByMesh, Loaded);
 			}
 		};
 		// One building from Base up through a deck at DeckHeightAbove (relative to Base) to at least 10 m over it.
@@ -926,7 +905,7 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 		TArray<FBox2D> UnderUpper;	// buildings standing directly under the upper deck (carry it)
 		if (bLower)
 		{
-			bLowerStair = LayDeck(Plan.Lower, LowerDeckTop, bRamp, GroundZ);
+			bLowerStair = LayDeck(Plan.Lower, LowerDeckTop, DeckThickness, bRamp, GroundZ);
 			if (bLowerStair)
 			{
 				bBaseFree = false;
@@ -940,14 +919,14 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 				}
 				bBaseFree = false;
 			}
-			else if (bBuild && Rules.bBuild)
+			else if (Rules.bBuild)
 			{
+				// The undercity is always packed in: like the hand-built terraces, its buildings carry the deck.
 				const float Headroom = Cell.DeckHeight - DeckThickness - 100.f;
 				BuildLayer(Lot, Rules, GroundZ, FMath::Min(Headroom, Rules.MaxHeight), Out, true, &OnGround);
 			}
-			Edges(Plan.Lower, Plan.LowerOpen, LowerDeckTop);
-			Columns(Plan.Lower, Plan.LowerOpen, LowerDeckTop - DeckThickness, OnGround, bLowerStair,
-				[this](const FVector2D&) { return GroundZ; });
+			Edges(Plan.Lower, Plan.LowerOpen, LowerDeckTop, DeckThickness, [this](const FVector2D&) { return GroundZ; });
+			Pier(LowerDeckTop - DeckThickness, OnGround.Num() > 0 || bLowerStair, GroundZ);
 			Base = LowerDeckTop;
 		}
 
@@ -965,16 +944,16 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 
 		if (bUpper && Plan.Upper.bIsValid)
 		{
-			const bool bUpStair = LayDeck(Plan.Upper, UpperDeckTop, bUpRamp && bBaseFree, Base);
+			const bool bUpStair = LayDeck(Plan.Upper, UpperDeckTop, UpperDeckThickness, bUpRamp && bBaseFree, Base);
 			bool bThroughBuilt = false;
 			if (!bUpStair && bUpThrough && bBaseFree && UpTop.bBuild)
 			{
 				bThroughBuilt = BuildThrough(UpTop, Base, UpperDeckTop - Base, &UnderUpper, false) > 0;
 			}
-			Edges(Plan.Upper, Plan.UpperOpen, UpperDeckTop);
-			// Upper columns stand on the lower deck where there is one under them, otherwise on the ground.
-			Columns(Plan.Upper, Plan.UpperOpen, UpperBottom, UnderUpper, bUpStair || bLowerStair,
-				[&](const FVector2D& P) { return bLower && Plan.Lower.IsInside(P) && !(bLowerStair && Lot.IsInside(P)) ? LowerDeckTop : GroundZ; });
+			// Upper arches and piers stand on the lower deck where there is one under them, otherwise on the ground.
+			auto UpperBaseAt = [&](const FVector2D& P) { return bLower && Plan.Lower.IsInside(P) && !(bLowerStair && Lot.IsInside(P)) ? LowerDeckTop : GroundZ; };
+			Edges(Plan.Upper, Plan.UpperOpen, UpperDeckTop, UpperDeckThickness, UpperBaseAt);
+			Pier(UpperBottom, UnderUpper.Num() > 0 || bUpStair || bLowerStair, UpperBaseAt(Lot.GetCenter()));
 			// The upper district on the part of the deck over this lot.
 			const FBox2D UpLot(FVector2D(FMath::Max(Lot.Min.X, Plan.Upper.Min.X), FMath::Max(Lot.Min.Y, Plan.Upper.Min.Y)),
 				FVector2D(FMath::Min(Lot.Max.X, Plan.Upper.Max.X), FMath::Min(Lot.Max.Y, Plan.Upper.Max.Y)));
@@ -983,6 +962,41 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 				BuildLayer(UpLot, UpTop, UpperDeckTop, FMath::Min(Cap, UpTop.MaxHeight), Out, true, nullptr);
 			}
 		}
+	}
+
+	// Arches, like the hand-built terraces': edges in one line under the same beam height are joined into a run, and
+	// each run is spanned by as few arches as ArchMaxSpan allows, standing on the highest foot along the run.
+	ArchRuns.Sort([](const FArchRun& A, const FArchRun& B)
+	{
+		return A.Axis != B.Axis ? A.Axis < B.Axis : A.Line != B.Line ? A.Line < B.Line : A.Top != B.Top ? A.Top < B.Top : A.From < B.From;
+	});
+	for (int32 i = 0; i < ArchRuns.Num();)
+	{
+		FArchRun Run = ArchRuns[i++];
+		while (i < ArchRuns.Num() && ArchRuns[i].Axis == Run.Axis && FMath::IsNearlyEqual(ArchRuns[i].Line, Run.Line, 1.f)
+			&& FMath::IsNearlyEqual(ArchRuns[i].Top, Run.Top, 1.f) && ArchRuns[i].From <= Run.To + 1.f)
+		{
+			Run.To = FMath::Max(Run.To, ArchRuns[i].To);
+			Run.Foot = FMath::Max(Run.Foot, ArchRuns[i].Foot);
+			++i;
+		}
+		if (Run.Top - Run.Foot <= 100.f)
+		{
+			continue;
+		}
+		const int32 Spans = FMath::Max(1, FMath::CeilToInt((Run.To - Run.From) / ArchMaxSpan));
+		const float Span = (Run.To - Run.From) / Spans;
+		TArray<FKCShapePart> Arches;
+		for (int32 S = 0; S < Spans; ++S)
+		{
+			FKCShapePart& Arch = Arches.AddDefaulted_GetRef();
+			Arch.Center[Run.Axis] = Run.Line;
+			Arch.Center[1 - Run.Axis] = Run.From + Span * (S + 0.5f);
+			Arch.Center.Z = (Run.Foot + Run.Top) * 0.5f;
+			Arch.Size = FVector(Span, ArchDepth, Run.Top - Run.Foot);
+			Arch.Yaw = Run.Axis == 0 ? 90.f : 0.f;	// spans along the edge
+		}
+		PlaceParts(Arches, FVector::ZeroVector, ArchPiece, ByMesh, Loaded);
 	}
 }
 

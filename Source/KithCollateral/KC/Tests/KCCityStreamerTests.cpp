@@ -477,6 +477,8 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	Streamer->DeckPiece = Cube;
 	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
 	Streamer->RailingPiece = Cone;
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	Streamer->ArchPiece = Sphere;
 	Streamer->Zoning.TerraceShare = 1.f;
 	Streamer->Zoning.TerraceFadeEnd = 3000000.f;
 	Streamer->Zoning.UpperShare = 0.f;
@@ -498,7 +500,7 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	Streamer->UpdateAround(FVector(900000.f, 0.f, 0.f), 0.f, 0);
 
 	int32 Decks = 0, Below = 0, OnDeck = 0, Through = 0, Wrong = 0, InCorridor = 0;
-	TArray<FBox> RailingBoxes, ColumnBoxes;
+	TArray<FBox> RailingBoxes, ArchBoxes, PierBoxes;
 	TSet<int32> SlabTops;
 	for (const UActorComponent* Comp : Streamer->GetComponents())
 	{
@@ -527,11 +529,16 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 				RailingBoxes.Add(Box);
 				continue;
 			}
+			if (Part->GetStaticMesh() == Sphere)
+			{
+				ArchBoxes.Add(Box);
+				continue;
+			}
 			if (Part->GetStaticMesh() == Cube)
 			{
-				if (FMath::IsNearlyEqual(Box.GetSize().X, Streamer->ColumnWidth, 1.f) && FMath::IsNearlyEqual(Box.GetSize().Y, Streamer->ColumnWidth, 1.f))
+				if (FMath::IsNearlyEqual(Box.GetSize().X, Streamer->PierWidth, 1.f) && FMath::IsNearlyEqual(Box.GetSize().Y, Streamer->PierWidth, 1.f))
 				{
-					ColumnBoxes.Add(Box);
+					PierBoxes.Add(Box);
 					continue;
 				}
 				SlabTops.Add(FMath::RoundToInt(Box.Max.Z));
@@ -566,22 +573,34 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("main-street corridors stay open"), InCorridor, 0);
 	// Every deck-height value laid (deck tops; edge beams add deck undersides, which aren't used below).
 	auto IsDeckTop = [&SlabTops](double Z) { return SlabTops.Contains(FMath::RoundToInt(Z)) || SlabTops.Contains(FMath::RoundToInt(Z) + 1) || SlabTops.Contains(FMath::RoundToInt(Z) - 1); };
-	int32 Railings = RailingBoxes.Num(), BadRailings = 0, Columns = ColumnBoxes.Num(), BadColumns = 0;
+	int32 Railings = RailingBoxes.Num(), BadRailings = 0, Arches = ArchBoxes.Num(), BadArches = 0, Piers = PierBoxes.Num(), BadPiers = 0;
 	for (const FBox& R : RailingBoxes)
 	{
 		// On a deck top, in panels no longer than the piece (posts stay 2 m or closer).
 		BadRailings += !IsDeckTop(R.Min.Z) || FMath::Max(R.GetSize().X, R.GetSize().Y) > Cone->GetBoundingBox().GetSize().X + 1.f;
 	}
-	for (const FBox& C : ColumnBoxes)
+	double ArchLength = 0.0;
+	for (const FBox& A : ArchBoxes)
 	{
-		// From the ground to a deck's underside: never standing on air, never stopping short.
-		BadColumns += !FMath::IsNearlyEqual(C.Min.Z, Streamer->GroundZ, 1.f) || !IsDeckTop(C.Max.Z + Streamer->DeckThickness);
+		ArchLength += FMath::Max(A.GetSize().X, A.GetSize().Y);
+		// Feet on the ground, crown under an edge beam: never standing on air, never stopping short.
+		BadArches += !FMath::IsNearlyEqual(A.Min.Z, Streamer->GroundZ, 1.f) || !IsDeckTop(A.Max.Z + Streamer->DeckThickness + Streamer->EdgeBeamDepth);
 	}
-	AddInfo(FString::Printf(TEXT("railings %d (bad %d), columns %d (bad %d)"), Railings, BadRailings, Columns, BadColumns));
+	for (const FBox& P : PierBoxes)
+	{
+		BadPiers += !FMath::IsNearlyEqual(P.Min.Z, Streamer->GroundZ, 1.f) || !IsDeckTop(P.Max.Z + Streamer->DeckThickness);
+	}
+	AddInfo(FString::Printf(TEXT("railings %d (bad %d), arches %d (bad %d), piers %d (bad %d)"), Railings, BadRailings, Arches, BadArches, Piers, BadPiers));
 	TestTrue(TEXT("open deck edges have railings"), Railings > 20);
 	TestEqual(TEXT("railings stand on the decks, posts 2 m or closer"), BadRailings, 0);
-	TestTrue(TEXT("columns hold the decks up"), Columns > 20);
-	TestEqual(TEXT("columns go from the ground to the deck's underside"), BadColumns, 0);
+	TestTrue(TEXT("arches carry the open deck edges"), Arches > 10);
+	TestEqual(TEXT("arches span from the ground to the edge beam"), BadArches, 0);
+	// Edges in line are joined, so arches span far more than one lot (lots are 25-45 m).
+	AddInfo(FString::Printf(TEXT("mean arch span %.0f cm"), Arches > 0 ? ArchLength / Arches : 0.0));
+	TestTrue(TEXT("arches span long runs, not single lots"), Arches > 0 && ArchLength / Arches > 6000.0);
+	TestEqual(TEXT("piers go from the ground to the deck's underside"), BadPiers, 0);
+	// Like the hand-built terraces, buildings carry the decks: at most one pier per lot, never a column forest.
+	TestTrue(TEXT("piers are rare"), Piers <= Decks);
 	// A plot at a lot's corner can sit just over a district edge and be judged against the neighbour's deck height.
 	TestTrue(TEXT("nothing cuts through a deck by accident"), Wrong <= (Decks + Below + OnDeck + Through) / 30);
 	GEngine->DestroyWorldContext(World);
@@ -670,7 +689,7 @@ bool FKCStreamerUpperTerracesTest::RunTest(const FString& Parameters)
 			{
 				++OnDeck;
 			}
-			else if (Box.Max.Z <= DeckTop - Streamer->DeckThickness + 1.f)
+			else if (Box.Max.Z <= DeckTop - Streamer->UpperDeckThickness + 1.f)
 			{
 				++Below;
 			}
