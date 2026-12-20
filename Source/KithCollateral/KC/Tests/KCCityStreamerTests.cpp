@@ -113,4 +113,65 @@ bool FKCStreamerWorldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerOutskirtsTest, "KithCollateral.Streamer.Outskirts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerOutskirtsTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("full city inside the core"), AKCCityStreamer::OutskirtsAlpha(50000.f, 100000.f, 400000.f), 0.f);
+	TestEqual(TEXT("edge values past the outskirts"), AKCCityStreamer::OutskirtsAlpha(900000.f, 100000.f, 400000.f), 1.f);
+	const float Mid = AKCCityStreamer::OutskirtsAlpha(250000.f, 100000.f, 400000.f);
+	TestTrue(TEXT("fades in between"), Mid > 0.2f && Mid < 0.8f);
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	AStaticMeshActor* Ground = World->SpawnActor<AStaticMeshActor>(FVector(0.f, 0.f, -50.f), FRotator::ZeroRotator);
+	Ground->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Ground->SetActorScale3D(FVector(30000.f, 30000.f, 1.f));
+
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->PlayableArea = FBox2D(FVector2D(-1200000.f), FVector2D(1200000.f));
+	Streamer->LoadRadius = 120000.f;
+	Streamer->CoreRadius = 100000.f;
+	Streamer->OutskirtsRadius = 400000.f;
+	Streamer->Buildings = { LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")) };
+	World->BeginPlay();
+
+	// Count and mean height of what's loaded around a point (everything else is unloaded by moving far first).
+	auto Survey = [Streamer](const FVector& At, float& OutMeanHeight)
+	{
+		Streamer->UpdateAround(At, 0.f, 0);
+		int32 Count = 0;
+		double Heights = 0.0;
+		for (const UActorComponent* Comp : Streamer->GetComponents())
+		{
+			const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+			for (int32 i = 0; Part && i < Part->GetInstanceCount(); ++i)
+			{
+				FTransform Xf;
+				Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+				Heights += Part->GetStaticMesh()->GetBoundingBox().TransformBy(Xf).GetSize().Z;
+				++Count;
+			}
+		}
+		OutMeanHeight = Count > 0 ? static_cast<float>(Heights / Count) : 0.f;
+		return Count;
+	};
+	float CoreHeight = 0.f, EdgeHeight = 0.f;
+	const int32 CoreCount = Survey(FVector::ZeroVector, CoreHeight);
+	const int32 EdgeCount = Survey(FVector(900000.f, 0.f, 0.f), EdgeHeight);
+	TestTrue(TEXT("the core is built up"), CoreCount > 30);
+	TestTrue(TEXT("far fewer buildings at the edge"), EdgeCount > 0 && EdgeCount < CoreCount / 3);
+	AddInfo(FString::Printf(TEXT("core %d buildings, mean %.0f cm; edge %d, mean %.0f cm"), CoreCount, CoreHeight, EdgeCount, EdgeHeight));
+	TestTrue(TEXT("edge buildings stay under the edge height"), EdgeHeight <= Streamer->EdgeMaxHeight + 1.f);
+	// The test cylinder is as wide as it is tall, so even core buildings are squat; real pack towers contrast far more.
+	TestTrue(TEXT("edge buildings are lower than the core's"), EdgeHeight < CoreHeight * 0.7f);
+
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif

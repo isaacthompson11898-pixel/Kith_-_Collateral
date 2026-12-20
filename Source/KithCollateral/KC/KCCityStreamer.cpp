@@ -42,6 +42,11 @@ TArray<FIntPoint> AKCCityStreamer::TilesAround(const FVector2D& Location, float 
 	return Out;
 }
 
+float AKCCityStreamer::OutskirtsAlpha(float DistanceFromCenter, float CoreRadius, float OutskirtsRadius)
+{
+	return FMath::SmoothStep(CoreRadius, FMath::Max(OutskirtsRadius, CoreRadius + 1.f), DistanceFromCenter);
+}
+
 int32 AKCCityStreamer::TileSeed(const FIntPoint& Tile, int32 WorldSeed)
 {
 	return static_cast<int32>(HashCombine(HashCombine(GetTypeHash(Tile.X), GetTypeHash(Tile.Y)), GetTypeHash(WorldSeed)) & 0x7fffffff);
@@ -166,14 +171,20 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 	for (const FBox2D& Local : AKCCityBlockout::ComputeLots(Half, Layout, Seed))
 	{
 		const FBox2D Lot(Local.Min + Center, Local.Max + Center);
-		if (IsExcluded(Lot))
+		// Metropolis falloff: fewer, lower, smaller buildings away from the centre. Rolled before any skip so a tile's
+		// random sequence never depends on what else is in the level.
+		const float Out = OutskirtsAlpha(FVector2D::Distance(Lot.GetCenter(), CityCenter), CoreRadius, OutskirtsRadius);
+		const bool bBuild = Picks.FRand() < FMath::Lerp(1.f, EdgeDensity, Out);
+		if (!bBuild || IsExcluded(Lot))
 		{
 			continue;
 		}
+		const float Cap = FMath::Lerp(MaxHeight, EdgeMaxHeight, Out);
 		const FVector Ground(Lot.GetCenter(), GroundZ);
-		const float Free = AKCCityBlockout::FreeHeightAt(GetWorld(), Ground, FQuat::Identity, Lot.GetExtent(), MaxHeight, this);
+		const float Free = AKCCityBlockout::FreeHeightAt(GetWorld(), Ground, FQuat::Identity, Lot.GetExtent(), Cap, this);
 		FTransform LotRelative;
-		const int32 Pick = AKCCityBlockout::FitDetailBuilding(Buildings, Lot.GetSize(), Free, MinHeight, Picks, LotRelative);
+		const int32 Pick = AKCCityBlockout::FitDetailBuilding(Buildings, Lot.GetSize() * FMath::Lerp(1.f, EdgeFootprint, Out), Free,
+			FMath::Min(MinHeight, Cap * 0.5f), Picks, LotRelative);
 		if (Pick == INDEX_NONE)
 		{
 			continue;

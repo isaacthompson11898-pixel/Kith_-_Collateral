@@ -13,6 +13,7 @@ class UStaticMesh;
  * Each tile's buildings come from a seed made of its grid coordinates, so a tile left behind and revisited rebuilds
  * exactly as before, without saving anything. Nothing is generated outside PlayableArea, and lots that overlap the
  * city blockouts or other level geometry (the megastructure, decks, arches) are skipped.
+ * Around CityCenter the city fades from full-height, every-lot blocks to a sparse scatter of small buildings at the edge.
  * shortcut: flat ground at GroundZ and pack buildings only; add ground probing, roads and props when districts are designed.
  */
 UCLASS()
@@ -25,6 +26,9 @@ public:
 
 	/** Tiles whose centre is within Radius of Location and inside Area, nearest first. Pure so it can be tested. */
 	static TArray<FIntPoint> TilesAround(const FVector2D& Location, float Radius, float TileSize, const FBox2D& Area);
+
+	/** 0 inside CoreRadius of the city centre, easing to 1 at OutskirtsRadius and beyond. Pure so it can be tested. */
+	static float OutskirtsAlpha(float DistanceFromCenter, float CoreRadius, float OutskirtsRadius);
 
 	/** The same tile always gets the same seed. */
 	static int32 TileSeed(const FIntPoint& Tile, int32 WorldSeed);
@@ -82,6 +86,30 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer")
 	int32 WorldSeed = 1;
+
+	/** Centre of the metropolis (world XY). Buildings thin out and shrink with distance from it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts")
+	FVector2D CityCenter = FVector2D::ZeroVector;
+
+	/** Full density and height out to here. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (Units = "cm"))
+	float CoreRadius = 250000.f;
+
+	/** By here the city has faded to the edge values; they hold out to the playable area's edge. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (Units = "cm"))
+	float OutskirtsRadius = 900000.f;
+
+	/** Share of lots built on at the edge (1 = every lot). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (ClampMin = "0", ClampMax = "1"))
+	float EdgeDensity = 0.12f;
+
+	/** Tallest building at the edge (MaxHeight at the core). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (Units = "cm"))
+	float EdgeMaxHeight = 2500.f;
+
+	/** Share of the lot a building's footprint may use at the edge; smaller footprints keep small buildings in proportion. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Outskirts", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float EdgeFootprint = 0.4f;
 
 protected:
 	virtual void BeginPlay() override;
