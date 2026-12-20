@@ -274,7 +274,8 @@ struct FKCStreamerPool
  * mixing pack buildings with composed shapes (L, T, triangle, round, podium towers, setbacks). Some low-city districts
  * are terraces: a deck 10-20 storeys up with its own district on top, a Kowloon-style undercity below and switchback
  * ramps from the street up to the deck. A patchy upper layer of terraces ~40 storeys up, split into sections by roadways,
- * sits over some of them and over plain districts.
+ * sits over some of them and over plain districts. Decks stand on a column grid (or the buildings under them); open
+ * edges are pulled back to the pavement and carry an edge beam and a railing.
  * Ground-level blockouts that have buildings are left alone; clear one to let the streamer build there instead.
  * shortcut: flat ground at GroundZ and pack buildings only; add ground probing, roads and props when districts are designed.
  */
@@ -401,9 +402,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
 	float DeckThickness = 300.f;
 
-	/** Columns hold the deck up where the undercity leaves a plot empty. */
+	/** Deck columns: on a world-aligned grid ColumnSpacing apart, plus a line along every open deck edge, wherever no
+	 *  building already stands under the deck (buildings carry it, Kowloon-style) and never out in a street. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
-	float ColumnWidth = 400.f;
+	float ColumnWidth = 60.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm", ClampMin = "300"))
+	float ColumnSpacing = 1000.f;
+
+	/** Open deck edges (nothing beyond at the same level) get an edge beam this deep under the deck and a railing on it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
+	float EdgeBeamDepth = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
+	float RailingHeight = 110.f;
+
+	/** Railing panel (rails and posts in one mesh, 4 m long, posts every 2 m), stretched no further than its own length. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces")
+	TObjectPtr<UStaticMesh> RailingPiece;
 
 	/** Per-district building rules; a district with no entry builds like the general city (Buildings, full lots). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Zoning")

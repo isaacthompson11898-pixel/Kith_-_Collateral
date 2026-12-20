@@ -475,6 +475,8 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
 	Streamer->LoadRadius = 300000.f;
 	Streamer->DeckPiece = Cube;
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	Streamer->RailingPiece = Cone;
 	Streamer->Zoning.TerraceShare = 1.f;
 	Streamer->Zoning.TerraceFadeEnd = 3000000.f;
 	Streamer->Zoning.UpperShare = 0.f;
@@ -496,6 +498,8 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	Streamer->UpdateAround(FVector(900000.f, 0.f, 0.f), 0.f, 0);
 
 	int32 Decks = 0, Below = 0, OnDeck = 0, Through = 0, Wrong = 0, InCorridor = 0;
+	TArray<FBox> RailingBoxes, ColumnBoxes;
+	TSet<int32> SlabTops;
 	for (const UActorComponent* Comp : Streamer->GetComponents())
 	{
 		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
@@ -516,9 +520,22 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 				continue;
 			}
 			const float DeckTop = Streamer->GroundZ + Cell.DeckHeight;
+			if (Part->GetStaticMesh() == Cone)
+			{
+				// Railings: checked after the loop against the deck heights actually laid (they sit on district edges,
+				// where a position lookup can land in the neighbouring district).
+				RailingBoxes.Add(Box);
+				continue;
+			}
 			if (Part->GetStaticMesh() == Cube)
 			{
-				// Deck slabs end at the deck top; columns stop under it.
+				if (FMath::IsNearlyEqual(Box.GetSize().X, Streamer->ColumnWidth, 1.f) && FMath::IsNearlyEqual(Box.GetSize().Y, Streamer->ColumnWidth, 1.f))
+				{
+					ColumnBoxes.Add(Box);
+					continue;
+				}
+				SlabTops.Add(FMath::RoundToInt(Box.Max.Z));
+				// Deck slabs end at the deck top; edge beams hang under it.
 				Decks += FMath::IsNearlyEqual(Box.Max.Z, DeckTop, 1.f);
 				Wrong += Box.Max.Z > DeckTop + 1.f;
 				continue;
@@ -547,6 +564,24 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("buildings stand on the decks"), OnDeck > 10);
 	TestTrue(TEXT("some buildings rise through the deck"), Through > 0);
 	TestEqual(TEXT("main-street corridors stay open"), InCorridor, 0);
+	// Every deck-height value laid (deck tops; edge beams add deck undersides, which aren't used below).
+	auto IsDeckTop = [&SlabTops](double Z) { return SlabTops.Contains(FMath::RoundToInt(Z)) || SlabTops.Contains(FMath::RoundToInt(Z) + 1) || SlabTops.Contains(FMath::RoundToInt(Z) - 1); };
+	int32 Railings = RailingBoxes.Num(), BadRailings = 0, Columns = ColumnBoxes.Num(), BadColumns = 0;
+	for (const FBox& R : RailingBoxes)
+	{
+		// On a deck top, in panels no longer than the piece (posts stay 2 m or closer).
+		BadRailings += !IsDeckTop(R.Min.Z) || FMath::Max(R.GetSize().X, R.GetSize().Y) > Cone->GetBoundingBox().GetSize().X + 1.f;
+	}
+	for (const FBox& C : ColumnBoxes)
+	{
+		// From the ground to a deck's underside: never standing on air, never stopping short.
+		BadColumns += !FMath::IsNearlyEqual(C.Min.Z, Streamer->GroundZ, 1.f) || !IsDeckTop(C.Max.Z + Streamer->DeckThickness);
+	}
+	AddInfo(FString::Printf(TEXT("railings %d (bad %d), columns %d (bad %d)"), Railings, BadRailings, Columns, BadColumns));
+	TestTrue(TEXT("open deck edges have railings"), Railings > 20);
+	TestEqual(TEXT("railings stand on the decks, posts 2 m or closer"), BadRailings, 0);
+	TestTrue(TEXT("columns hold the decks up"), Columns > 20);
+	TestEqual(TEXT("columns go from the ground to the deck's underside"), BadColumns, 0);
 	// A plot at a lot's corner can sit just over a district edge and be judged against the neighbour's deck height.
 	TestTrue(TEXT("nothing cuts through a deck by accident"), Wrong <= (Decks + Below + OnDeck + Through) / 30);
 	GEngine->DestroyWorldContext(World);
