@@ -328,6 +328,9 @@ public:
 	/** The same tile always gets the same seed. */
 	static int32 TileSeed(const FIntPoint& Tile, int32 WorldSeed);
 
+	/** Rail carried by main street K (counted from the origin along either axis): 0 none, 1 metro, 2 commuter. Pure so it can be tested. */
+	static int32 RailKind(int32 K, int32 MetroEvery, int32 CommuterEvery);
+
 	/** Loads tiles within the load radius of Location and unloads far ones; at most MaxTiles generated (all if <= 0). */
 	void UpdateAround(const FVector& Location, float Speed, int32 MaxTiles);
 
@@ -424,6 +427,50 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
 	float PierWidth = 800.f;
 
+	/** Public transport runs down the middle of the main streets: every MetroEvery-th street carries a metro viaduct,
+	 *  every CommuterEvery-th a commuter line instead (0 = none). Stations stand at every main-street crossing on a metro
+	 *  line (1 km apart) and where a commuter line crosses another line, with platforms either side and a stair-and-lift
+	 *  tower from the street, shared by both lines at an interchange. Inside CoreRadius and the hand-built blockouts the
+	 *  lines run underground and only the station entrances show. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (ClampMin = "0"))
+	int32 MetroEvery = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (ClampMin = "0"))
+	int32 CommuterEvery = 6;
+
+	/** Viaduct deck top over the street; lines running along Y sit CrossingRise higher so crossings clear each other. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
+	float MetroHeight = 1500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
+	float CommuterHeight = 3600.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
+	float CrossingRise = 900.f;
+
+	/** Two tracks wide. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
+	float ViaductWidth = 1000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
+	float ViaductDepth = 200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm", ClampMin = "500"))
+	float ViaductPierSpacing = 3000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
+	float ViaductPierWidth = 250.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
+	float PlatformLength = 15000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
+	float PlatformWidth = 400.f;
+
+	/** Viaducts, platforms and station towers; empty = the deck piece. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit")
+	TObjectPtr<UStaticMesh> TransitPiece;
+
 	/** Open deck edges (nothing beyond at the same level) get an edge beam this deep under the deck and a railing on it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
 	float EdgeBeamDepth = 100.f;
@@ -492,6 +539,8 @@ private:
 	};
 
 	void LoadTile(const FIntPoint& Tile);
+	/** The tile's share of the rail network: the lines on its -X and -Y edges and the station at its min corner. */
+	void BuildTransit(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	void UnloadTile(const FIntPoint& Tile);
 	void SetTileCollision(FTile& Tile, bool bEnable);
 	UHierarchicalInstancedStaticMeshComponent* TakeComponent(UStaticMesh* Mesh);

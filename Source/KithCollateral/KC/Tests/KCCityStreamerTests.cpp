@@ -76,6 +76,7 @@ bool FKCStreamerWorldTest::RunTest(const FString& Parameters)
 	Core->Regenerate();
 
 	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
 	Streamer->PlayableArea = FBox2D(FVector2D(-600000.f), FVector2D(600000.f));
 	Streamer->LoadRadius = 200000.f;
 	Streamer->Buildings = { LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")) };
@@ -166,6 +167,7 @@ bool FKCStreamerOutskirtsTest::RunTest(const FString& Parameters)
 	Ground->SetActorScale3D(FVector(30000.f, 30000.f, 1.f));
 
 	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
 	Streamer->PlayableArea = FBox2D(FVector2D(-1200000.f), FVector2D(1200000.f));
 	Streamer->LoadRadius = 120000.f;
 	Streamer->CoreRadius = 100000.f;
@@ -257,6 +259,7 @@ bool FKCStreamerZoningTest::RunTest(const FString& Parameters)
 	Ground->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 	Ground->SetActorScale3D(FVector(60000.f, 60000.f, 1.f));
 	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
 	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
 	Streamer->LoadRadius = 400000.f;
 	Streamer->Buildings = { LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")) };
@@ -364,6 +367,7 @@ bool FKCStreamerShapesTest::RunTest(const FString& Parameters)
 	Ground->GetStaticMeshComponent()->SetStaticMesh(Cube);
 	Ground->SetActorScale3D(FVector(20000.f, 20000.f, 1.f));
 	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
 	Streamer->PlayableArea = FBox2D(FVector2D(-1000000.f), FVector2D(1000000.f));
 	Streamer->LoadRadius = 150000.f;
 	Streamer->BoxPieces = { Cube };
@@ -472,6 +476,7 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	Ground->GetStaticMeshComponent()->SetStaticMesh(Cube);
 	Ground->SetActorScale3D(FVector(60000.f, 60000.f, 1.f));
 	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
 	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
 	Streamer->LoadRadius = 300000.f;
 	Streamer->DeckPiece = Cube;
@@ -635,6 +640,7 @@ bool FKCStreamerUpperTerracesTest::RunTest(const FString& Parameters)
 	Ground->GetStaticMeshComponent()->SetStaticMesh(Cube);
 	Ground->SetActorScale3D(FVector(60000.f, 60000.f, 1.f));
 	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
 	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
 	Streamer->LoadRadius = 250000.f;
 	Streamer->DeckPiece = Cube;
@@ -710,6 +716,93 @@ bool FKCStreamerUpperTerracesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("towers rise through the upper deck"), Through > 0);
 	TestTrue(TEXT("nothing cuts through the upper deck by accident"), Wrong <= (Decks + Below + OnDeck + Through) / 30);
 	TestEqual(TEXT("roadway splits stay open"), InSplit, 0);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerTransitTest, "KithCollateral.Streamer.Transit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerTransitTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("commuter every 6th street"), AKCCityStreamer::RailKind(6, 2, 6), 2);
+	TestEqual(TEXT("metro every 2nd street"), AKCCityStreamer::RailKind(4, 2, 6), 1);
+	TestEqual(TEXT("odd streets carry no rail"), AKCCityStreamer::RailKind(3, 2, 6), 0);
+	TestEqual(TEXT("0 turns a kind off"), AKCCityStreamer::RailKind(5, 0, 0), 0);
+
+	// A world with nothing but rail: no buildings, no terraces, a small underground core around the origin.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
+	Streamer->LoadRadius = 400000.f;
+	Streamer->TransitPiece = Cube;
+	Streamer->CoreRadius = 150000.f;
+	Streamer->Zoning.TerraceShare = Streamer->Zoning.UpperShare = 0.f;
+	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Residential, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena })
+	{
+		Streamer->Districts.Add(D).bBuild = false;
+	}
+	World->BeginPlay();
+	Streamer->UpdateAround(FVector(200000.f, 0.f, 0.f), 0.f, 0);
+
+	const float S = Streamer->Zoning.MainStreetSpacing;
+	const TArray<float> Tops = { Streamer->MetroHeight, Streamer->MetroHeight + Streamer->CrossingRise, Streamer->CommuterHeight, Streamer->CommuterHeight + Streamer->CrossingRise };
+	auto IsTop = [&](double Z) { return Tops.ContainsByPredicate([&](float T) { return FMath::IsNearlyEqual(Z, Streamer->GroundZ + T, 1.0); }); };
+	// On a main street carrying rail: one coordinate sits on a rail street's centre line.
+	auto OnRail = [&](const FVector& P, int32 Axis)
+	{
+		const int32 K = FMath::RoundToInt(P[Axis] / S);
+		return FMath::IsNearlyEqual(P[Axis], K * S, 1.0) && AKCCityStreamer::RailKind(FMath::Abs(K), Streamer->MetroEvery, Streamer->CommuterEvery) > 0;
+	};
+	int32 Piers = 0, BadPiers = 0, Decks = 0, BadDecks = 0, Towers = 0, Platforms = 0, InCore = 0;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		for (int32 i = 0; Part && Part->GetStaticMesh() == Cube && i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			const FBox Box = Part->GetStaticMesh()->GetBoundingBox().TransformBy(Xf);
+			const FVector2D Size(Box.GetSize());
+			const FVector C = Box.GetCenter();
+			if (Size.Equals(FVector2D(Streamer->ViaductPierWidth), 1.f))
+			{
+				++Piers;
+				// From the ground up to a viaduct's underside, in the median of a rail street, never in the core.
+				BadPiers += !FMath::IsNearlyEqual(Box.Min.Z, Streamer->GroundZ, 1.0) || !IsTop(Box.Max.Z + Streamer->ViaductDepth) || !(OnRail(C, 0) || OnRail(C, 1));
+				InCore += FVector2D::Distance(FVector2D(C), Streamer->CityCenter) < Streamer->CoreRadius;
+			}
+			else if (FMath::IsNearlyEqual(FMath::Min(Size.X, Size.Y), Streamer->ViaductWidth, 1.f))
+			{
+				++Decks;
+				const int32 Axis = Size.X < Size.Y ? 0 : 1;	// the axis it lies across
+				BadDecks += !IsTop(Box.Max.Z) || !OnRail(C, Axis);
+			}
+			else if (Size.Equals(FVector2D(800.f), 1.f))
+			{
+				++Towers;
+			}
+			else if (FMath::IsNearlyEqual(FMath::Min(Size.X, Size.Y), Streamer->PlatformWidth, 1.f) && FMath::IsNearlyEqual(FMath::Max(Size.X, Size.Y), Streamer->PlatformLength, 1.f))
+			{
+				++Platforms;
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("viaduct decks %d (bad %d), piers %d (bad %d, in core %d), stations %d, platform pieces %d"), Decks, BadDecks, Piers, BadPiers, InCore, Towers, Platforms));
+	TestTrue(TEXT("viaducts were laid"), Decks > 5);
+	TestEqual(TEXT("viaducts run down rail streets at line height"), BadDecks, 0);
+	TestTrue(TEXT("piers hold the viaducts"), Piers > 100);
+	TestEqual(TEXT("piers stand in a rail street's median, ground to viaduct"), BadPiers, 0);
+	TestEqual(TEXT("lines run underground in the core"), InCore, 0);
+	TestTrue(TEXT("stations were built"), Towers > 5);
+	TestTrue(TEXT("stations have platforms both sides"), Platforms >= 4);
+	// A train (4.5 m) on a lower line clears the viaduct crossing over it.
+	TestTrue(TEXT("crossings clear a train"), Streamer->CrossingRise - Streamer->ViaductDepth >= 450.f + 40.f);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

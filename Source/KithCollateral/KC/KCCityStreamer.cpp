@@ -173,6 +173,154 @@ void AKCCityStreamer::UpdateAround(const FVector& Location, float Speed, int32 M
 	}
 }
 
+int32 AKCCityStreamer::RailKind(int32 K, int32 MetroEvery, int32 CommuterEvery)
+{
+	if (CommuterEvery > 0 && K % CommuterEvery == 0)
+	{
+		return 2;
+	}
+	return MetroEvery > 0 && K % MetroEvery == 0 ? 1 : 0;
+}
+
+void AKCCityStreamer::BuildTransit(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	UStaticMesh* Mesh = TransitPiece ? TransitPiece.Get() : DeckPiece ? DeckPiece.Get() : BoxPieces.Num() > 0 ? BoxPieces[0].Get() : nullptr;
+	const float S = Zoning.MainStreetSpacing;
+	if (!Mesh || S <= 0.f)
+	{
+		return;
+	}
+	const FVector2D Min = FVector2D(Tile) * TileSize, Max = Min + FVector2D(TileSize);
+	// Underground in the core and under the hand-built city, so nothing cuts through either.
+	auto Underground = [&](const FVector2D& P, float Reach)
+	{
+		return FVector2D::Distance(P, CityCenter) < CoreRadius || IsExcluded(FBox2D(P - FVector2D(Reach), P + FVector2D(Reach)));
+	};
+	// Deck top of the line on main street K running along Axis (0 = along X); <= 0 when it carries no rail.
+	auto LineTop = [&](int32 Axis, int32 K)
+	{
+		const int32 Kind = RailKind(FMath::Abs(K), MetroEvery, CommuterEvery);
+		return Kind == 0 ? 0.f : GroundZ + (Kind == 2 ? CommuterHeight : MetroHeight) + (Axis == 1 ? CrossingRise : 0.f);
+	};
+	// A box spanning From..To along Axis at Across on the other axis, Width wide, Z0..Z1.
+	auto Strip = [&](int32 Axis, float Across, float From, float To, float Width, float Z0, float Z1)
+	{
+		FVector BMin, BMax;
+		BMin[Axis] = From;
+		BMax[Axis] = To;
+		BMin[1 - Axis] = Across - Width * 0.5f;
+		BMax[1 - Axis] = Across + Width * 0.5f;
+		BMin.Z = Z0;
+		BMax.Z = Z1;
+		AddBox(Mesh, FBox(BMin, BMax), ByMesh, Into);
+	};
+	const int32 K0[2] = { FMath::CeilToInt(Min.X / S), FMath::CeilToInt(Min.Y / S) };
+	const int32 K1[2] = { FMath::CeilToInt(Max.X / S) - 1, FMath::CeilToInt(Max.Y / S) - 1 };
+
+	// Viaducts: a line along Axis lies on the main street at Across = K * S; this tile lays the part inside it.
+	for (int32 Axis = 0; Axis < 2; ++Axis)
+	{
+		const int32 Other = 1 - Axis;
+		for (int32 K = K0[Other]; K <= K1[Other]; ++K)
+		{
+			const float Top = LineTop(Axis, K);
+			if (Top <= 0.f)
+			{
+				continue;
+			}
+			const float Across = K * S, Bottom = Top - ViaductDepth;
+			// Spans between piers; runs of spans above ground become one deck with its track beds and parapets.
+			const int32 Spans = FMath::Max(1, FMath::RoundToInt(TileSize / ViaductPierSpacing));
+			const float Span = TileSize / Spans;
+			float RunFrom = 0.f;
+			bool bInRun = false;
+			auto Flush = [&](float RunTo)
+			{
+				Strip(Axis, Across, RunFrom, RunTo, ViaductWidth, Bottom, Top);
+				for (const float Track : { -0.25f, 0.25f })
+				{
+					Strip(Axis, Across + Track * ViaductWidth, RunFrom, RunTo, 150.f, Top, Top + 40.f);
+				}
+				for (const float Side : { -0.5f, 0.5f })
+				{
+					Strip(Axis, Across + Side * (ViaductWidth - 30.f), RunFrom, RunTo, 30.f, Top, Top + 110.f);
+				}
+				bInRun = false;
+			};
+			for (int32 Sp = 0; Sp < Spans; ++Sp)
+			{
+				const float From = Min[Axis] + Sp * Span;
+				FVector2D Mid;
+				Mid[Axis] = From + Span * 0.5f;
+				Mid[Other] = Across;
+				if (Underground(Mid, Span * 0.5f))
+				{
+					if (bInRun)
+					{
+						Flush(From);
+					}
+					continue;
+				}
+				if (!bInRun)
+				{
+					RunFrom = From;
+					bInRun = true;
+				}
+				// A pier mid-span, in the street's median.
+				const FVector2D W(ViaductPierWidth * 0.5f);
+				AddBox(Mesh, FBox(FVector(Mid - W, GroundZ), FVector(Mid + W, Bottom)), ByMesh, Into);
+			}
+			if (bInRun)
+			{
+				Flush(Min[Axis] + TileSize);
+			}
+		}
+	}
+
+	// Stations at the main-street crossings in this tile where a line stops.
+	for (int32 KX = K0[0]; KX <= K1[0]; ++KX)
+	{
+		for (int32 KY = K0[1]; KY <= K1[1]; ++KY)
+		{
+			const FVector2D C(KX * S, KY * S);
+			// Line along X lies on street KY, line along Y on street KX. Metro stops at every crossing; commuter only at interchanges.
+			const float TopX = LineTop(0, KY), TopY = LineTop(1, KX);
+			const bool bMetroX = TopX > 0.f && RailKind(FMath::Abs(KY), MetroEvery, CommuterEvery) == 1;
+			const bool bMetroY = TopY > 0.f && RailKind(FMath::Abs(KX), MetroEvery, CommuterEvery) == 1;
+			const bool bStopX = TopX > 0.f && (bMetroX || TopY > 0.f);
+			const bool bStopY = TopY > 0.f && (bMetroY || TopX > 0.f);
+			if (!bStopX && !bStopY)
+			{
+				continue;
+			}
+			const float Off = ViaductWidth * 0.5f + PlatformWidth;	// platforms' outer edge from the line
+			const bool bUnder = Underground(C, Off + 1000.f);
+			float Highest = GroundZ + 400.f;	// underground: just an entrance kiosk
+			for (int32 Axis = 0; Axis < 2 && !bUnder; ++Axis)
+			{
+				const bool bStop = Axis == 0 ? bStopX : bStopY;
+				const float Top = Axis == 0 ? TopX : TopY;
+				if (!bStop)
+				{
+					continue;
+				}
+				const float Across = C[1 - Axis];
+				for (const float Side : { -1.f, 1.f })
+				{
+					const float Mid = Across + Side * (ViaductWidth + PlatformWidth) * 0.5f;
+					Strip(Axis, Mid, C[Axis] - PlatformLength * 0.5f, C[Axis] + PlatformLength * 0.5f, PlatformWidth, Top - ViaductDepth, Top);
+					// Canopy over the platform, 4 m up.
+					Strip(Axis, Mid, C[Axis] - PlatformLength * 0.5f, C[Axis] + PlatformLength * 0.5f, PlatformWidth, Top + 400.f, Top + 450.f);
+				}
+				Highest = FMath::Max(Highest, Top + 450.f);
+			}
+			// Stair-and-lift tower in the corner beside both lines' platforms, from the street to the top platform.
+			const FVector2D T0 = C + FVector2D(Off), T1 = T0 + FVector2D(800.f);
+			AddBox(Mesh, FBox(FVector(T0, GroundZ), FVector(T1, Highest)), ByMesh, Into);
+		}
+	}
+}
+
 bool AKCCityStreamer::IsExcluded(const FBox2D& WorldLot) const
 {
 	return !PlayableArea.IsInside(WorldLot) || Exclusions.ContainsByPredicate([&WorldLot](const FBox2D& Box) { return Box.Intersect(WorldLot); });
@@ -998,6 +1146,8 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 		}
 		PlaceParts(Arches, FVector::ZeroVector, ArchPiece, ByMesh, Loaded);
 	}
+
+	BuildTransit(Tile, ByMesh, Loaded);
 }
 
 void AKCCityStreamer::UnloadTile(const FIntPoint& Tile)
