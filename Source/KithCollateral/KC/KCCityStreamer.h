@@ -22,6 +22,31 @@ enum class EKCDistrict : uint8
 	Arena,
 };
 
+/** Building footprints composed from box, round and prism pieces (phase 2). */
+UENUM(BlueprintType)
+enum class EKCShape : uint8
+{
+	Box,
+	Slab,		// long thin apartment block (Seoul)
+	LShape,
+	TShape,
+	Triangle,
+	Round,		// cylinder, sometimes in shrinking tiers
+	PodiumTower,	// wide low base with a tower on it (Singapore, Shenzhen)
+	Stepped,	// setbacks: tiers shrinking as they rise
+};
+
+/** One piece of a composed building, relative to the plot centre at ground level (Size is world-aligned). */
+struct FKCShapePart
+{
+	enum EPrimitive : uint8 { Box, Round, Prism };
+	EPrimitive Primitive = Box;
+	FVector Center = FVector::ZeroVector;
+	FVector Size = FVector::ZeroVector;
+	/** Prism only: 0, 90, 180 or 270 degrees. */
+	float Yaw = 0.f;
+};
+
 /** How one district type builds its lots. */
 USTRUCT(BlueprintType)
 struct KITHCOLLATERAL_API FKCDistrictProfile
@@ -54,6 +79,13 @@ struct KITHCOLLATERAL_API FKCDistrictProfile
 	/** Gap between plots when a lot is split. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (Units = "cm"))
 	float AlleyWidth = 300.f;
+
+	/** Chance a plot gets a composed shape (from Shapes) instead of one of Buildings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (ClampMin = "0", ClampMax = "1"))
+	float ShapeShare = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District")
+	TArray<EKCShape> Shapes;
 
 	/** Share of each plot a building may cover (1 = fill it). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District", meta = (ClampMin = "0.1", ClampMax = "1"))
@@ -117,7 +149,8 @@ struct FKCStreamerPool
  * city blockouts or other level geometry (the megastructure, decks, arches) are skipped.
  * Around CityCenter the city fades from full-height, every-lot blocks to a sparse scatter of small buildings at the edge;
  * noise bends the outline into lobes and gathers outskirts buildings into settlements. Zoning splits the city into
- * districts (core, residential, slum, market, industrial, data centre, park, arena), each building its own way.
+ * districts (core, residential, slum, market, industrial, data centre, park, arena), each building its own way,
+ * mixing pack buildings with composed shapes (L, T, triangle, round, podium towers, setbacks).
  * Ground-level blockouts that have buildings are left alone; clear one to let the streamer build there instead.
  * shortcut: flat ground at GroundZ and pack buildings only; add ground probing, roads and props when districts are designed.
  */
@@ -137,6 +170,9 @@ public:
 
 	/** At world XY Point: how far into the outskirts it is (0 core .. 1 edge, with the outline bent by noise) and the chance a lot there is built on. */
 	void EvaluateFalloff(const FVector2D& Point, float& OutOutskirts, float& OutBuildChance) const;
+
+	/** Pieces of a Shape building filling PlotSize (centred on the origin) up to Height. Pure so it can be tested. */
+	static void ComposeShape(EKCShape Shape, const FVector2D& PlotSize, float Height, FRandomStream& Stream, TArray<FKCShapePart>& Out);
 
 	/** District type for a cell at Outskirts (0..1) given the cell's two fixed random rolls (0..1). Pure so it can be tested. */
 	static EKCDistrict ChooseDistrict(float Outskirts, float RollUse, float RollMix, const FKCZoning& Zoning);
@@ -205,6 +241,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Zoning")
 	FKCZoning Zoning;
 
+	/** Pieces for composed buildings, one per facade material; the same index across the three lists is the same facade.
+	 *  Each must be a 100 cm piece centred on its origin (engine Cube / Cylinder, SM_KC_Prism). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Shapes")
+	TArray<TObjectPtr<UStaticMesh>> BoxPieces;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Shapes")
+	TArray<TObjectPtr<UStaticMesh>> RoundPieces;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Shapes")
+	TArray<TObjectPtr<UStaticMesh>> PrismPieces;
+
 	/** Per-district building rules; a district with no entry builds like the general city (Buildings, full lots). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Zoning")
 	TMap<EKCDistrict, FKCDistrictProfile> Districts;
@@ -266,6 +313,9 @@ private:
 	void SetTileCollision(FTile& Tile, bool bEnable);
 	UHierarchicalInstancedStaticMeshComponent* TakeComponent(UStaticMesh* Mesh);
 	FVector2D TileCenter(const FIntPoint& Tile) const;
+	/** Builds a composed shape on one plot; false if there's no room or no pieces. */
+	bool BuildShape(const FBox2D& Plot, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere, float Footprint,
+		FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	/** Builds one plot (world XY box) with the given meshes and limits; false if nothing fitted. */
 	bool BuildPlot(const FBox2D& Plot, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere, float Footprint,
 		FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);

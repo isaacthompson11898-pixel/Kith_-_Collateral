@@ -297,4 +297,105 @@ bool FKCStreamerZoningTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerShapesTest, "KithCollateral.Streamer.Shapes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerShapesTest::RunTest(const FString& Parameters)
+{
+	// Every shape stays inside its plot and under its height, on many random plots.
+	FRandomStream Stream(5);
+	const EKCShape All[] = { EKCShape::Box, EKCShape::Slab, EKCShape::LShape, EKCShape::TShape, EKCShape::Triangle, EKCShape::Round, EKCShape::PodiumTower, EKCShape::Stepped };
+	for (const EKCShape Shape : All)
+	{
+		bool bInside = true, bGrounded = true;
+		int32 MinParts = MAX_int32, MaxParts = 0;
+		for (int32 i = 0; i < 50; ++i)
+		{
+			const FVector2D Plot(Stream.FRandRange(1500.f, 9000.f), Stream.FRandRange(1500.f, 9000.f));
+			const float Height = Stream.FRandRange(1500.f, 30000.f);
+			TArray<FKCShapePart> Parts;
+			AKCCityStreamer::ComposeShape(Shape, Plot, Height, Stream, Parts);
+			MinParts = FMath::Min(MinParts, Parts.Num());
+			MaxParts = FMath::Max(MaxParts, Parts.Num());
+			float Lowest = MAX_flt;
+			for (const FKCShapePart& P : Parts)
+			{
+				const FVector Lo = P.Center - P.Size * 0.5f, Hi = P.Center + P.Size * 0.5f;
+				bInside &= Lo.X >= -Plot.X * 0.5f - 1.f && Hi.X <= Plot.X * 0.5f + 1.f && Lo.Y >= -Plot.Y * 0.5f - 1.f && Hi.Y <= Plot.Y * 0.5f + 1.f
+					&& Hi.Z <= Height + 1.f && P.Size.GetMin() > 0.f;
+				Lowest = FMath::Min(Lowest, Lo.Z);
+			}
+			bGrounded &= FMath::IsNearlyZero(Lowest, 1.f);
+		}
+		const FString Name = StaticEnum<EKCShape>()->GetNameStringByValue(static_cast<int64>(Shape));
+		TestTrue(Name + TEXT(" stays inside its plot and height"), bInside);
+		TestTrue(Name + TEXT(" stands on the ground"), bGrounded);
+		if (Shape == EKCShape::LShape || Shape == EKCShape::TShape)
+		{
+			TestTrue(Name + TEXT(" is two wings"), MinParts == 2 && MaxParts == 2);
+		}
+		if (Shape == EKCShape::Round)
+		{
+			TestTrue(Name + TEXT(" has 1 to 3 tiers"), MinParts >= 1 && MaxParts <= 3 && MaxParts > 1);
+		}
+		if (Shape == EKCShape::PodiumTower)
+		{
+			TestTrue(Name + TEXT(" is a podium plus a tower"), MinParts >= 2);
+		}
+		if (Shape == EKCShape::Stepped)
+		{
+			TestTrue(Name + TEXT(" has three setbacks"), MinParts == 3 && MaxParts == 3);
+		}
+	}
+
+	// In a world: a district made only of shapes uses all three kinds of piece, standing on the ground.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Prism = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/KC/Meshes/SM_KC_Prism.SM_KC_Prism"));
+	TestNotNull(TEXT("prism piece exists"), Prism);
+	AStaticMeshActor* Ground = World->SpawnActor<AStaticMeshActor>(FVector(0.f, 0.f, -50.f), FRotator::ZeroRotator);
+	Ground->GetStaticMeshComponent()->SetStaticMesh(Cube);
+	Ground->SetActorScale3D(FVector(20000.f, 20000.f, 1.f));
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->PlayableArea = FBox2D(FVector2D(-1000000.f), FVector2D(1000000.f));
+	Streamer->LoadRadius = 150000.f;
+	Streamer->BoxPieces = { Cube };
+	Streamer->RoundPieces = { Cylinder };
+	Streamer->PrismPieces = { Prism };
+	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Residential, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter })
+	{
+		FKCDistrictProfile& Rules = Streamer->Districts.Add(D);
+		Rules.ShapeShare = 1.f;
+		Rules.Shapes = TArray<EKCShape>(All, UE_ARRAY_COUNT(All));
+	}
+	World->BeginPlay();
+	Streamer->UpdateAround(FVector::ZeroVector, 0.f, 0);
+	TSet<const UStaticMesh*> Used;
+	bool bAbove = true;
+	int32 Pieces = 0;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		for (int32 i = 0; Part && i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			bAbove &= Part->GetStaticMesh()->GetBoundingBox().TransformBy(Xf).Min.Z >= Streamer->GroundZ - 1.f;
+			Used.Add(Part->GetStaticMesh());
+			++Pieces;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d shape pieces"), Pieces));
+	TestTrue(TEXT("shapes were built"), Pieces > 50);
+	TestTrue(TEXT("boxes, rounds and prisms all used"), Used.Contains(Cube) && Used.Contains(Cylinder) && Used.Contains(Prism));
+	TestTrue(TEXT("no piece sinks below the ground"), bAbove);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif

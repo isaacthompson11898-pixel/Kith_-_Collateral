@@ -237,6 +237,143 @@ EKCDistrict AKCCityStreamer::DistrictAt(const FVector2D& Point) const
 	return ChooseDistrict(Out, RollUse, RollMix, Zoning);
 }
 
+void AKCCityStreamer::ComposeShape(EKCShape Shape, const FVector2D& PlotSize, float Height, FRandomStream& Stream, TArray<FKCShapePart>& Out)
+{
+	const FVector2D S = PlotSize;
+	auto Add = [&Out](FKCShapePart::EPrimitive Primitive, const FVector2D& Center, const FVector2D& Size, float Z0, float Z1, float Yaw = 0.f)
+	{
+		FKCShapePart& Part = Out.AddDefaulted_GetRef();
+		Part.Primitive = Primitive;
+		Part.Center = FVector(Center, (Z0 + Z1) * 0.5f);
+		Part.Size = FVector(Size, Z1 - Z0);
+		Part.Yaw = Yaw;
+	};
+	// Mirroring picks which corner / side an L or T opens towards.
+	const FVector2D Flip(Stream.FRand() < 0.5f ? -1.f : 1.f, Stream.FRand() < 0.5f ? -1.f : 1.f);
+	switch (Shape)
+	{
+	case EKCShape::Box:
+		Add(FKCShapePart::Box, FVector2D::ZeroVector, S, 0.f, Height);
+		break;
+	case EKCShape::Slab:
+	{
+		// Thin along the short side, full length along the long side, slid somewhere across the plot.
+		const bool bAlongX = S.X >= S.Y;
+		const float Thick = (bAlongX ? S.Y : S.X) * Stream.FRandRange(0.3f, 0.45f);
+		const float Slide = ((bAlongX ? S.Y : S.X) - Thick) * Stream.FRandRange(-0.5f, 0.5f);
+		Add(FKCShapePart::Box, bAlongX ? FVector2D(0.f, Slide) : FVector2D(Slide, 0.f), bAlongX ? FVector2D(S.X, Thick) : FVector2D(Thick, S.Y), 0.f, Height);
+		break;
+	}
+	case EKCShape::LShape:
+	{
+		const float W = Stream.FRandRange(0.35f, 0.5f);
+		// Arm along X on one side, arm along Y up the other edge; the two meet in a corner.
+		Add(FKCShapePart::Box, FVector2D(0.f, (-S.Y + S.Y * W) * 0.5f) * Flip, FVector2D(S.X, S.Y * W), 0.f, Height);
+		Add(FKCShapePart::Box, FVector2D((-S.X + S.X * W) * 0.5f, S.Y * W * 0.5f) * Flip, FVector2D(S.X * W, S.Y * (1.f - W)), 0.f, Height * Stream.FRandRange(0.6f, 1.f));
+		break;
+	}
+	case EKCShape::TShape:
+	{
+		const float W = Stream.FRandRange(0.35f, 0.5f);
+		Add(FKCShapePart::Box, FVector2D(0.f, (S.Y - S.Y * W) * 0.5f) * Flip, FVector2D(S.X, S.Y * W), 0.f, Height * Stream.FRandRange(0.7f, 1.f));
+		Add(FKCShapePart::Box, FVector2D(0.f, -S.Y * W * 0.5f) * Flip, FVector2D(S.X * W, S.Y * (1.f - W)), 0.f, Height);
+		break;
+	}
+	case EKCShape::Triangle:
+	{
+		// Quarter turns only, so the prism stays inside the plot; on a long plot only the turns that keep it lengthwise.
+		const int32 Turn = FMath::IsNearlyEqual(S.X, S.Y, S.GetMax() * 0.1f) ? Stream.RandRange(0, 3) : Stream.RandRange(0, 1) * 2;
+		Add(FKCShapePart::Prism, FVector2D::ZeroVector, S, 0.f, Height, Turn * 90.f);
+		break;
+	}
+	case EKCShape::Round:
+	{
+		const float D = S.GetMin();
+		const int32 Tiers = Stream.RandRange(1, 3);
+		const float Splits[3][3] = { { 1.f, 1.f, 1.f }, { 0.6f, 1.f, 1.f }, { 0.5f, 0.8f, 1.f } };
+		float Z = 0.f;
+		for (int32 T = 0; T < Tiers; ++T)
+		{
+			const float Top = Height * Splits[Tiers - 1][T];
+			Add(FKCShapePart::Round, FVector2D::ZeroVector, FVector2D(D * (1.f - 0.2f * T)), Z, Top);
+			Z = Top;
+		}
+		break;
+	}
+	case EKCShape::PodiumTower:
+	{
+		const float Podium = FMath::Min(Height * 0.2f, 2500.f);
+		Add(FKCShapePart::Box, FVector2D::ZeroVector, S, 0.f, Podium);
+		// Tower: a box, round or triangle on part of the podium, set off-centre.
+		const EKCShape Towers[3] = { EKCShape::Box, EKCShape::Round, EKCShape::Triangle };
+		const FVector2D TowerSize = S * Stream.FRandRange(0.45f, 0.65f);
+		const FVector2D Offset = (S - TowerSize) * 0.5f * FVector2D(Stream.FRandRange(-1.f, 1.f), Stream.FRandRange(-1.f, 1.f));
+		TArray<FKCShapePart> Tower;
+		ComposeShape(Towers[Stream.RandRange(0, 2)], TowerSize, Height - Podium, Stream, Tower);
+		for (FKCShapePart& Part : Tower)
+		{
+			Part.Center += FVector(Offset, Podium);
+			Out.Add(Part);
+		}
+		break;
+	}
+	case EKCShape::Stepped:
+	{
+		const float Shrink[3] = { 1.f, 0.78f, 0.58f };
+		const float Tops[3] = { 0.45f, 0.75f, 1.f };
+		float Z = 0.f;
+		for (int32 T = 0; T < 3; ++T)
+		{
+			Add(FKCShapePart::Box, FVector2D::ZeroVector, S * Shrink[T], Z, Height * Tops[T]);
+			Z = Height * Tops[T];
+		}
+		break;
+	}
+	}
+}
+
+bool AKCCityStreamer::BuildShape(const FBox2D& Plot, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere, float Footprint,
+	FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	const int32 Facades = FMath::Min3(BoxPieces.Num(), RoundPieces.Num(), PrismPieces.Num());
+	const EKCShape Shape = Rules.Shapes[Picks.RandRange(0, Rules.Shapes.Num() - 1)];
+	const int32 Facade = Facades > 0 ? Picks.RandRange(0, Facades - 1) : 0;
+	const FVector2D Size = Plot.GetSize() * Footprint;
+	const FVector Ground(Plot.GetCenter(), GroundZ);
+	const float Limit = FMath::Min(HeightCap, AKCCityBlockout::FreeHeightAt(GetWorld(), Ground, FQuat::Identity, Plot.GetExtent(), HeightCap, this));
+	// Mostly mid-rise with the odd tall one, and never thinner than about 1:8.
+	const float Height = FMath::Min(FMath::Lerp(MinHeightHere, Limit, FMath::Pow(Picks.FRand(), 1.5f)), Size.GetMin() * 8.f);
+	if (Facades == 0 || Height < MinHeightHere || Size.GetMin() < 300.f)
+	{
+		return false;
+	}
+	TArray<FKCShapePart> Parts;
+	ComposeShape(Shape, Size, Height, Picks, Parts);
+	for (const FKCShapePart& Part : Parts)
+	{
+		UStaticMesh* Mesh = (Part.Primitive == FKCShapePart::Round ? RoundPieces : Part.Primitive == FKCShapePart::Prism ? PrismPieces : BoxPieces)[Facade];
+		if (!Mesh)
+		{
+			continue;
+		}
+		const FBox Bounds = Mesh->GetBoundingBox();
+		// A quarter-turned prism takes the plot's X size along its own Y.
+		const bool bSideways = FMath::IsNearlyEqual(FMath::Abs(FMath::Fmod(Part.Yaw, 180.f)), 90.f);
+		const FVector Local = bSideways ? FVector(Part.Size.Y, Part.Size.X, Part.Size.Z) : Part.Size;
+		const FVector Scale = Local / Bounds.GetSize();
+		const FQuat Rot(FVector::UpVector, FMath::DegreesToRadians(Part.Yaw));
+		const FVector Location = Ground + Part.Center - Rot.RotateVector(Bounds.GetCenter() * Scale);
+		UHierarchicalInstancedStaticMeshComponent*& Component = ByMesh.FindOrAdd(Mesh);
+		if (!Component)
+		{
+			Component = TakeComponent(Mesh);
+			Into.Parts.Add(Component);
+		}
+		Component->AddInstance(FTransform(Rot, Location, Scale), /*bWorldSpace=*/true);
+	}
+	return true;
+}
+
 bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere,
 	float Footprint, FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
 {
@@ -289,9 +426,22 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 		const float Cap = FMath::Min(FMath::Lerp(MaxHeight, EdgeMaxHeight, Out), Rules.MaxHeight);
 		const float MinHere = FMath::Min(Rules.MinHeight, Cap * 0.5f);
 		const float Footprint = FMath::Lerp(1.f, EdgeFootprint, Out) * Rules.Footprint;
+		// A plot gets a composed shape (L, T, round, ...) or a pack building, per the district's mix.
+		auto Place = [&](const FBox2D& Plot)
+		{
+			const bool bShape = Rules.ShapeShare > 0.f && Rules.Shapes.Num() > 0 && Picks.FRand() < Rules.ShapeShare;
+			if (bShape)
+			{
+				BuildShape(Plot, Rules, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
+			}
+			else
+			{
+				BuildPlot(Plot, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
+			}
+		};
 		if (Rules.Plots <= 1)
 		{
-			BuildPlot(Lot, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
+			Place(Lot);
 			continue;
 		}
 		// Split into a grid of small plots with alleys between (slums, markets).
@@ -304,7 +454,7 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 				const FBox2D Plot(Min, Min + Step - FVector2D(Rules.AlleyWidth));
 				if (Plot.GetSize().GetMin() > 300.f)
 				{
-					BuildPlot(Plot, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
+					Place(Plot);
 				}
 			}
 		}
