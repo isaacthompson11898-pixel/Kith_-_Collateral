@@ -159,6 +159,36 @@ struct KITHCOLLATERAL_API FKCZoning
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Main streets", meta = (Units = "cm"))
 	float MainStreetWidth = 6000.f;
 
+	/** Upper terrace layer, ~40 storeys up under the megastructure's decks: share of districts near the core that get one
+	 *  (patchy: never over parks, arenas or industry), fading to none at UpperFadeEnd. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Upper terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float UpperShare = 0.45f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Upper terraces", meta = (Units = "cm"))
+	float UpperFadeStart = 300000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Upper terraces", meta = (Units = "cm"))
+	float UpperFadeEnd = 1000000.f;
+
+	/** Upper deck height range: about 37-42 storeys. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Upper terraces", meta = (Units = "cm"))
+	float UpperMinHeight = 12000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Upper terraces", meta = (Units = "cm"))
+	float UpperMaxHeight = 13600.f;
+
+	/** Share of upper-terrace plots with one tower rising from the level below through the upper deck. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Upper terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float UpperThroughShare = 0.15f;
+
+	/** Roadway splits: upper decks also stop at corridors every UpperSplitSpacing (on top of the main streets), so they
+	 *  read as separate sections with open roadways between them. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Upper terraces", meta = (Units = "cm"))
+	float UpperSplitSpacing = 50000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Upper terraces", meta = (Units = "cm"))
+	float UpperSplitWidth = 3000.f;
+
 	/** Deck height range: 10 to 20 storeys, so terraces sit inside the skyline rather than above it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (Units = "cm"))
 	float TerraceMinHeight = 3200.f;
@@ -211,6 +241,16 @@ struct KITHCOLLATERAL_API FKCDistrictCell
 	/** Deck top above the ground (terraces only). */
 	UPROPERTY(BlueprintReadOnly, Category = "Zoning", meta = (Units = "cm"))
 	float DeckHeight = 0.f;
+
+	/** Has an upper terrace (~40 storeys), over the ground district or over the lower terrace's top. */
+	UPROPERTY(BlueprintReadOnly, Category = "Zoning")
+	bool bUpper = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Zoning")
+	EKCDistrict UpperTop = EKCDistrict::Residential;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Zoning", meta = (Units = "cm"))
+	float UpperDeckHeight = 0.f;
 };
 
 /** Spare instanced components for one mesh. */
@@ -233,7 +273,8 @@ struct FKCStreamerPool
  * districts (core, residential, slum, market, industrial, data centre, park, arena), each building its own way,
  * mixing pack buildings with composed shapes (L, T, triangle, round, podium towers, setbacks). Some low-city districts
  * are terraces: a deck 10-20 storeys up with its own district on top, a Kowloon-style undercity below and switchback
- * ramps from the street up to the deck.
+ * ramps from the street up to the deck. A patchy upper layer of terraces ~40 storeys up, split into sections by roadways,
+ * sits over some of them and over plain districts.
  * Ground-level blockouts that have buildings are left alone; clear one to let the streamer build there instead.
  * shortcut: flat ground at GroundZ and pack buildings only; add ground probing, roads and props when districts are designed.
  */
@@ -266,10 +307,13 @@ public:
 
 	/** Raises a ground district into a terrace (undercity below, Top district on a deck DeckHeight up) from the cell's fixed rolls. Pure so it can be tested. */
 	static FKCDistrictCell ChooseCell(float Outskirts, float DistanceFromCenter, float RollUse, float RollMix, float RollTerrace, float RollTop,
-		float RollDeck, const FKCZoning& Zoning);
+		float RollDeck, float RollUpper, float RollUpperTop, float RollUpperDeck, const FKCZoning& Zoning);
 
-	/** Box clipped back to the edges of any main-street corridor it reaches into (empty if it lies inside one). Pure so it can be tested. */
-	static FBox2D ClipToMainStreets(const FBox2D& Box, const FKCZoning& Zoning);
+	/** Box clipped back to the edges of any corridor (Width wide, every Spacing in X and Y) it reaches into; empty if it lies inside one. Pure so it can be tested. */
+	static FBox2D ClipToCorridors(const FBox2D& Box, float Spacing, float Width);
+
+	/** ClipToCorridors with the main streets. */
+	static FBox2D ClipToMainStreets(const FBox2D& Box, const FKCZoning& Zoning) { return ClipToCorridors(Box, Zoning.MainStreetSpacing, Zoning.MainStreetWidth); }
 
 	/** The district cell at world XY Point (nearest district cell centre). */
 	UFUNCTION(BlueprintPure, Category = "City Streamer|Zoning")

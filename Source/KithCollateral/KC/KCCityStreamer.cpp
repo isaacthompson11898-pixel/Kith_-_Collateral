@@ -236,14 +236,45 @@ FKCDistrictCell AKCCityStreamer::CellAt(const FVector2D& Point) const
 	const float RollTerrace = Rolls.FRand();
 	const float RollTop = Rolls.FRand();
 	const float RollDeck = Rolls.FRand();
+	const float RollUpper = Rolls.FRand();
+	const float RollUpperTop = Rolls.FRand();
+	const float RollUpperDeck = Rolls.FRand();
 	float Out, Chance;
 	EvaluateFalloff(BestCenter, Out, Chance);
-	return ChooseCell(Out, FVector2D::Distance(BestCenter, CityCenter), RollUse, RollMix, RollTerrace, RollTop, RollDeck, Zoning);
+	return ChooseCell(Out, FVector2D::Distance(BestCenter, CityCenter), RollUse, RollMix, RollTerrace, RollTop, RollDeck,
+		RollUpper, RollUpperTop, RollUpperDeck, Zoning);
 }
 
 FKCDistrictCell AKCCityStreamer::ChooseCell(float Outskirts, float DistanceFromCenter, float RollUse, float RollMix, float RollTerrace,
-	float RollTop, float RollDeck, const FKCZoning& Zone)
+	float RollTop, float RollDeck, float RollUpper, float RollUpperTop, float RollUpperDeck, const FKCZoning& Zone)
 {
+	// What goes on top of a deck, from one roll.
+	auto ChooseTop = [&Zone](float Roll)
+	{
+		float Edge = Zone.TopTowerShare;
+		if (Roll < Edge)
+		{
+			return EKCDistrict::Core;
+		}
+		if (Roll < (Edge += Zone.TopParkShare))
+		{
+			return EKCDistrict::Park;
+		}
+		if (Roll < (Edge += Zone.TopArenaShare))
+		{
+			return EKCDistrict::Arena;
+		}
+		if (Roll < (Edge += Zone.TopMarketShare))
+		{
+			return EKCDistrict::Market;
+		}
+		if (Roll < (Edge += Zone.TopIndustrialShare))
+		{
+			return EKCDistrict::Industrial;
+		}
+		return EKCDistrict::Residential;
+	};
+
 	FKCDistrictCell Cell;
 	Cell.Ground = ChooseDistrict(Outskirts, RollUse, RollMix, Zone);
 	// Terraces rise over housing, slums and markets (never the core, parks, arenas or industry), most of them next to
@@ -251,37 +282,24 @@ FKCDistrictCell AKCCityStreamer::ChooseCell(float Outskirts, float DistanceFromC
 	const bool bEligible = Outskirts >= Zone.CoreUntil
 		&& (Cell.Ground == EKCDistrict::Residential || Cell.Ground == EKCDistrict::Slum || Cell.Ground == EKCDistrict::Market);
 	const float Share = Zone.TerraceShare * (1.f - FMath::SmoothStep(Zone.TerraceFadeStart, FMath::Max(Zone.TerraceFadeEnd, Zone.TerraceFadeStart + 1.f), DistanceFromCenter));
-	if (!bEligible || RollTerrace >= Share)
+	if (bEligible && RollTerrace < Share)
 	{
-		return Cell;
+		Cell.bTerrace = true;
+		Cell.Ground = EKCDistrict::Undercity;
+		Cell.DeckHeight = FMath::Lerp(Zone.TerraceMinHeight, Zone.TerraceMaxHeight, RollDeck);
+		Cell.Top = ChooseTop(RollTop);
 	}
-	Cell.bTerrace = true;
-	Cell.Ground = EKCDistrict::Undercity;
-	Cell.DeckHeight = FMath::Lerp(Zone.TerraceMinHeight, Zone.TerraceMaxHeight, RollDeck);
-	float Edge = Zone.TopTowerShare;
-	if (RollTop < Edge)
+
+	// Upper layer: patchy, over whatever is below (ground district or lower terrace top) unless that's open space or industry.
+	const EKCDistrict Under = Cell.bTerrace ? Cell.Top : Cell.Ground;
+	const bool bUpperEligible = Outskirts >= Zone.CoreUntil && Under != EKCDistrict::Park && Under != EKCDistrict::Arena
+		&& Under != EKCDistrict::Industrial && Under != EKCDistrict::DataCenter;
+	const float UpperShare = Zone.UpperShare * (1.f - FMath::SmoothStep(Zone.UpperFadeStart, FMath::Max(Zone.UpperFadeEnd, Zone.UpperFadeStart + 1.f), DistanceFromCenter));
+	if (bUpperEligible && RollUpper < UpperShare)
 	{
-		Cell.Top = EKCDistrict::Core;
-	}
-	else if (RollTop < (Edge += Zone.TopParkShare))
-	{
-		Cell.Top = EKCDistrict::Park;
-	}
-	else if (RollTop < (Edge += Zone.TopArenaShare))
-	{
-		Cell.Top = EKCDistrict::Arena;
-	}
-	else if (RollTop < (Edge += Zone.TopMarketShare))
-	{
-		Cell.Top = EKCDistrict::Market;
-	}
-	else if (RollTop < (Edge += Zone.TopIndustrialShare))
-	{
-		Cell.Top = EKCDistrict::Industrial;
-	}
-	else
-	{
-		Cell.Top = EKCDistrict::Residential;
+		Cell.bUpper = true;
+		Cell.UpperDeckHeight = FMath::Lerp(Zone.UpperMinHeight, Zone.UpperMaxHeight, RollUpperDeck);
+		Cell.UpperTop = ChooseTop(RollUpperTop);
 	}
 	return Cell;
 }
@@ -496,21 +514,21 @@ bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView
 	return true;
 }
 
-FBox2D AKCCityStreamer::ClipToMainStreets(const FBox2D& Box, const FKCZoning& Zone)
+FBox2D AKCCityStreamer::ClipToCorridors(const FBox2D& Box, float Spacing, float Width)
 {
-	if (Zone.MainStreetSpacing <= 0.f || Zone.MainStreetWidth <= 0.f)
+	if (Spacing <= 0.f || Width <= 0.f)
 	{
 		return Box;
 	}
 	FBox2D Out = Box;
-	const float Half = Zone.MainStreetWidth * 0.5f;
+	const float Half = Width * 0.5f;
 	// Per axis: the corridor lines next to the box; each one cuts back the side that reaches into it.
 	for (int32 Axis = 0; Axis < 2; ++Axis)
 	{
 		const float Lo = Box.Min[Axis], Hi = Box.Max[Axis], Mid = (Lo + Hi) * 0.5f;
-		for (int32 K = FMath::FloorToInt((Lo - Half) / Zone.MainStreetSpacing); K <= FMath::CeilToInt((Hi + Half) / Zone.MainStreetSpacing); ++K)
+		for (int32 K = FMath::FloorToInt((Lo - Half) / Spacing); K <= FMath::CeilToInt((Hi + Half) / Spacing); ++K)
 		{
-			const float Line = K * Zone.MainStreetSpacing;
+			const float Line = K * Spacing;
 			if (Line - Half >= Hi || Line + Half <= Lo)
 			{
 				continue;
@@ -640,7 +658,7 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 		// Main streets stay open: the lot gives up whatever reaches into a corridor (all of it if it's inside one).
 		const FBox2D Lot = ClipToMainStreets(Unclipped, Zoning);
 		const bool bOnMainStreet = !Lot.bIsValid || Lot.GetSize().GetMin() < 1000.f;
-		if (!Cell.bTerrace)
+		if (!Cell.bTerrace && !Cell.bUpper)
 		{
 			if (bBuild && Rules.bBuild && !bOnMainStreet && !IsExcluded(Lot))
 			{
@@ -649,54 +667,132 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 			continue;
 		}
 
-		// Terrace: a deck over the lot and half the streets around it (neighbouring lots' decks meet over the street),
-		// then either one two-level building through it, or the undercity below and the top district above.
+		// Terraced lot. Rolls first (lower layer's, then upper's, each only for the layers this cell has).
+		const bool bLower = Cell.bTerrace, bUpper = Cell.bUpper;
 		const FKCDistrictProfile& Top = RulesFor(Cell.Top);
-		const bool bTwoLevel = Picks.FRand() < Zoning.TwoLevelShare;
-		const bool bTopBuild = Picks.FRand() < Chance * Top.Density;
-		const bool bRamp = Picks.FRand() < Zoning.RampShare;
+		const bool bTwoLevel = bLower && Picks.FRand() < Zoning.TwoLevelShare;
+		const bool bTopBuild = bLower && Picks.FRand() < Chance * Top.Density;
+		const bool bRamp = bLower && Picks.FRand() < Zoning.RampShare;
+		const FKCDistrictProfile& UpTop = RulesFor(Cell.UpperTop);
+		const bool bUpThrough = bUpper && Picks.FRand() < Zoning.UpperThroughShare;
+		const bool bUpTopBuild = bUpper && Picks.FRand() < Chance * UpTop.Density;
+		const bool bUpRamp = bUpper && Picks.FRand() < Zoning.RampShare;
 		if (bOnMainStreet || IsExcluded(Lot))
 		{
 			continue;
 		}
-		const float DeckTop = GroundZ + Cell.DeckHeight;
-		// The deck spans the side streets but stops at the main streets' corridors.
-		const FBox2D DeckArea = ClipToMainStreets(Lot.ExpandBy(Layout.Pavement + Layout.StreetWidth * 0.5f), Zoning);
-		if (bRamp)
+
+		const float UpperDeckTop = GroundZ + Cell.UpperDeckHeight;
+		const float UpperBottom = bUpper ? UpperDeckTop - DeckThickness : TNumericLimits<float>::Max();
+		// Height a layer standing on Base may use: its own limit, and never into the upper deck.
+		auto Room = [&](float Base, float Limit) { return FMath::Min(Limit, UpperBottom - Base - 100.f); };
+		auto Column = [&](float From, float To)
 		{
-			// The deck rings the lot (the margins over the streets) and the lot itself is the stairwell.
-			const float Z0 = DeckTop - DeckThickness;
-			AddBox(Deck, FBox(FVector(DeckArea.Min, Z0), FVector(DeckArea.Max.X, Lot.Min.Y, DeckTop)), ByMesh, Loaded);
-			AddBox(Deck, FBox(FVector(DeckArea.Min.X, Lot.Max.Y, Z0), FVector(DeckArea.Max, DeckTop)), ByMesh, Loaded);
-			AddBox(Deck, FBox(FVector(DeckArea.Min.X, Lot.Min.Y, Z0), FVector(Lot.Min.X, Lot.Max.Y, DeckTop)), ByMesh, Loaded);
-			AddBox(Deck, FBox(FVector(Lot.Max.X, Lot.Min.Y, Z0), FVector(DeckArea.Max.X, Lot.Max.Y, DeckTop)), ByMesh, Loaded);
-			TArray<FKCShapePart> Ramp;
-			ComposeRamp(Lot.GetSize(), Cell.DeckHeight, 30.f, Ramp);
-			PlaceParts(Ramp, FVector(Lot.GetCenter(), GroundZ), Deck, ByMesh, Loaded);
-			continue;
-		}
-		AddBox(Deck, FBox(FVector(DeckArea.Min, DeckTop - DeckThickness), FVector(DeckArea.Max, DeckTop)), ByMesh, Loaded);
-		if (bTwoLevel && Top.bBuild)
-		{
-			// One building from the ground to well above the deck: a street level at its foot and another on the deck.
-			FKCDistrictProfile Through = Top;
-			Through.MinHeight = Cell.DeckHeight + 1000.f;
-			Through.MinFill = 0.f;
-			BuildLayer(Lot, Through, GroundZ, Cell.DeckHeight + FMath::Min(Cap, Top.MaxHeight), Out, false);
-			continue;
-		}
-		const float Headroom = Cell.DeckHeight - DeckThickness - 100.f;
-		const int32 Below = bBuild && Rules.bBuild ? BuildLayer(Lot, Rules, GroundZ, FMath::Min(Headroom, Rules.MaxHeight), Out, true) : 0;
-		if (Below == 0)
-		{
-			// Nothing underneath holds this part of the deck up: a column does.
 			const FVector2D C = Lot.GetCenter();
 			const FVector2D W(ColumnWidth * 0.5f);
-			AddBox(Deck, FBox(FVector(C - W, GroundZ), FVector(C + W, DeckTop - DeckThickness)), ByMesh, Loaded);
-		}
-		if (bTopBuild && Top.bBuild)
+			AddBox(Deck, FBox(FVector(C - W, From), FVector(C + W, To)), ByMesh, Loaded);
+		};
+		// A deck over Area with its top at DeckTopZ. As a stairwell it keeps only the ring around the lot, and a ramp
+		// climbs to it from FromZ; returns whether it became one (only when the deck surrounds the whole lot).
+		auto LayDeck = [&](const FBox2D& Area, float DeckTopZ, bool bStairwell, float FromZ)
 		{
-			BuildLayer(Lot, Top, DeckTop, FMath::Min(Cap, Top.MaxHeight), Out, true);
+			const float Z0 = DeckTopZ - DeckThickness;
+			const bool bRing = bStairwell && Area.Min.X <= Lot.Min.X && Area.Min.Y <= Lot.Min.Y && Area.Max.X >= Lot.Max.X && Area.Max.Y >= Lot.Max.Y;
+			if (!bRing)
+			{
+				AddBox(Deck, FBox(FVector(Area.Min, Z0), FVector(Area.Max, DeckTopZ)), ByMesh, Loaded);
+				return false;
+			}
+			AddBox(Deck, FBox(FVector(Area.Min, Z0), FVector(Area.Max.X, Lot.Min.Y, DeckTopZ)), ByMesh, Loaded);
+			AddBox(Deck, FBox(FVector(Area.Min.X, Lot.Max.Y, Z0), FVector(Area.Max, DeckTopZ)), ByMesh, Loaded);
+			AddBox(Deck, FBox(FVector(Area.Min.X, Lot.Min.Y, Z0), FVector(Lot.Min.X, Lot.Max.Y, DeckTopZ)), ByMesh, Loaded);
+			AddBox(Deck, FBox(FVector(Lot.Max.X, Lot.Min.Y, Z0), FVector(Area.Max.X, Lot.Max.Y, DeckTopZ)), ByMesh, Loaded);
+			TArray<FKCShapePart> Ramp;
+			ComposeRamp(Lot.GetSize(), DeckTopZ - FromZ, 30.f, Ramp);
+			PlaceParts(Ramp, FVector(Lot.GetCenter(), FromZ), Deck, ByMesh, Loaded);
+			return true;
+		};
+		// One building from Base up through a deck at DeckHeightAbove (relative to Base) to at least 10 m over it.
+		auto BuildThrough = [&](const FKCDistrictProfile& Profile, float Base, float DeckHeightAbove)
+		{
+			FKCDistrictProfile Through = Profile;
+			Through.MinHeight = DeckHeightAbove + 1000.f;
+			Through.MinFill = 0.f;
+			return BuildLayer(Lot, Through, Base, DeckHeightAbove + FMath::Min(Cap, Profile.MaxHeight), Out, false);
+		};
+
+		// The deck spans the side streets but stops at the main streets' corridors.
+		const FBox2D DeckArea = ClipToMainStreets(Lot.ExpandBy(Layout.Pavement + Layout.StreetWidth * 0.5f), Zoning);
+		float Base = GroundZ;		// street level of the layer under the upper deck
+		bool bBaseFree = true;		// false when a ramp or through-building already fills the lot there
+		int32 UnderUpper = 0;		// buildings standing directly under the upper deck (they hold it up)
+		if (bLower)
+		{
+			const float DeckTop = GroundZ + Cell.DeckHeight;
+			if (LayDeck(DeckArea, DeckTop, bRamp, GroundZ))
+			{
+				bBaseFree = false;
+			}
+			else if (bTwoLevel && Top.bBuild)
+			{
+				// Two street levels: ground and deck. Under an upper deck it stops below that.
+				FKCDistrictProfile Through = Top;
+				Through.MinHeight = Cell.DeckHeight + 1000.f;
+				Through.MinFill = 0.f;
+				UnderUpper += BuildLayer(Lot, Through, GroundZ, Room(GroundZ, Cell.DeckHeight + FMath::Min(Cap, Top.MaxHeight)), Out, false);
+				bBaseFree = false;
+			}
+			else
+			{
+				const float Headroom = Cell.DeckHeight - DeckThickness - 100.f;
+				const int32 Below = bBuild && Rules.bBuild ? BuildLayer(Lot, Rules, GroundZ, FMath::Min(Headroom, Rules.MaxHeight), Out, true) : 0;
+				if (Below == 0)
+				{
+					// Nothing underneath holds this part of the deck up: a column does.
+					Column(GroundZ, DeckTop - DeckThickness);
+				}
+			}
+			Base = DeckTop;
+		}
+
+		// The layer on Base (the ground district, or the lower terrace's top), unless the upper layer's ramp or
+		// through-tower takes the lot there.
+		const bool bUpperClaims = bUpper && bBaseFree && (bUpThrough || bUpRamp);
+		if (bBaseFree && !bUpperClaims)
+		{
+			const FKCDistrictProfile& Here = bLower ? Top : Rules;
+			if ((bLower ? bTopBuild : bBuild) && Here.bBuild)
+			{
+				UnderUpper += BuildLayer(Lot, Here, Base, Room(Base, FMath::Min(Cap, Here.MaxHeight)), Out, true);
+			}
+		}
+
+		if (bUpper)
+		{
+			// Upper deck, cut into sections by the roadway splits as well as the main streets.
+			const FBox2D UpArea = ClipToCorridors(DeckArea, Zoning.UpperSplitSpacing, Zoning.UpperSplitWidth);
+			if (!UpArea.bIsValid)
+			{
+				continue;
+			}
+			const bool bUpStair = LayDeck(UpArea, UpperDeckTop, bUpRamp && bBaseFree, Base);
+			bool bThroughBuilt = false;
+			if (!bUpStair && bUpThrough && bBaseFree && UpTop.bBuild)
+			{
+				bThroughBuilt = BuildThrough(UpTop, Base, UpperDeckTop - Base) > 0;
+				UnderUpper += bThroughBuilt;
+			}
+			if (UnderUpper == 0 && bBaseFree && !bUpStair)
+			{
+				Column(Base, UpperBottom);
+			}
+			// The upper district on the part of the deck over this lot.
+			const FBox2D UpLot(FVector2D(FMath::Max(Lot.Min.X, UpArea.Min.X), FMath::Max(Lot.Min.Y, UpArea.Min.Y)),
+				FVector2D(FMath::Min(Lot.Max.X, UpArea.Max.X), FMath::Min(Lot.Max.Y, UpArea.Max.Y)));
+			if (!bUpStair && !bThroughBuilt && bUpTopBuild && UpTop.bBuild && UpLot.GetSize().GetMin() > 1000.f)
+			{
+				BuildLayer(UpLot, UpTop, UpperDeckTop, FMath::Min(Cap, UpTop.MaxHeight), Out, true);
+			}
 		}
 	}
 }
