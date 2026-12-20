@@ -44,8 +44,10 @@ struct FKCShapePart
 	EPrimitive Primitive = Box;
 	FVector Center = FVector::ZeroVector;
 	FVector Size = FVector::ZeroVector;
-	/** Prism only: 0, 90, 180 or 270 degrees. */
+	/** Prism and ramps: turn about Z in degrees. */
 	float Yaw = 0.f;
+	/** Ramps only: slope in degrees (Size.X is then the length along the slope). */
+	float Pitch = 0.f;
 };
 
 /** How one district type builds its lots. */
@@ -152,6 +154,10 @@ struct KITHCOLLATERAL_API FKCZoning
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
 	float TwoLevelShare = 0.15f;
 
+	/** Share of terrace plots given a switchback ramp from the street up to the deck, so the terraces can be walked onto. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
+	float RampShare = 0.06f;
+
 	/** What's on top of a terrace: shares of parks (leisure), arenas (sport), markets and manufacturing; the rest residential. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zoning|Terraces", meta = (ClampMin = "0", ClampMax = "1"))
 	float TopParkShare = 0.2f;
@@ -206,7 +212,8 @@ struct FKCStreamerPool
  * noise bends the outline into lobes and gathers outskirts buildings into settlements. Zoning splits the city into
  * districts (core, residential, slum, market, industrial, data centre, park, arena), each building its own way,
  * mixing pack buildings with composed shapes (L, T, triangle, round, podium towers, setbacks). Some low-city districts
- * are terraces: a deck 10-20 storeys up with its own district on top and a Kowloon-style undercity below.
+ * are terraces: a deck 10-20 storeys up with its own district on top, a Kowloon-style undercity below and switchback
+ * ramps from the street up to the deck.
  * Ground-level blockouts that have buildings are left alone; clear one to let the streamer build there instead.
  * shortcut: flat ground at GroundZ and pack buildings only; add ground probing, roads and props when districts are designed.
  */
@@ -229,6 +236,10 @@ public:
 
 	/** Pieces of a Shape building filling PlotSize (centred on the origin) up to Height. Pure so it can be tested. */
 	static void ComposeShape(EKCShape Shape, const FVector2D& PlotSize, float Height, FRandomStream& Stream, TArray<FKCShapePart>& Out);
+
+	/** A switchback ramp filling a plot (centred on the origin) from the ground up to Rise: two lanes of slopes no steeper
+	 *  than MaxSlope degrees, joined by landings at the plot's ends; the top landing reaches the plot edge. Pure so it can be tested. */
+	static void ComposeRamp(const FVector2D& PlotSize, float Rise, float MaxSlope, TArray<FKCShapePart>& Out);
 
 	/** District type for a cell at Outskirts (0..1) given the cell's two fixed random rolls (0..1). Pure so it can be tested. */
 	static EKCDistrict ChooseDistrict(float Outskirts, float RollUse, float RollMix, const FKCZoning& Zoning);
@@ -387,6 +398,9 @@ private:
 	void SetTileCollision(FTile& Tile, bool bEnable);
 	UHierarchicalInstancedStaticMeshComponent* TakeComponent(UStaticMesh* Mesh);
 	FVector2D TileCenter(const FIntPoint& Tile) const;
+	/** Adds parts (box pieces in their own frames, e.g. a ramp) at Origin, all with Mesh. */
+	void PlaceParts(TConstArrayView<FKCShapePart> Parts, const FVector& Origin, UStaticMesh* Mesh,
+		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	/** Adds a box piece instance filling World (min/max) to the tile. */
 	void AddBox(UStaticMesh* Mesh, const FBox& World, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	/** Builds a composed shape on one plot; false if there's no room or no pieces. */

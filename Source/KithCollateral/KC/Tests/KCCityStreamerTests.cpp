@@ -417,6 +417,37 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("parks are never terraced"), AKCCityStreamer::ChooseCell(0.3f, 0.01f, 0.9f, 0.f, 0.f, 0.5f, Zone).bTerrace);
 	TestFalse(TEXT("roll above the share stays on the ground"), AKCCityStreamer::ChooseCell(0.3f, 0.9f, 0.9f, 0.99f, 0.f, 0.5f, Zone).bTerrace);
 
+	// Ramps: walkable slopes from the ground to the deck, inside the plot, the top landing at deck height.
+	for (const FVector2D Plot : { FVector2D(6000.f, 3000.f), FVector2D(2500.f, 7000.f), FVector2D(3000.f, 3000.f) })
+	{
+		TArray<FKCShapePart> Ramp;
+		AKCCityStreamer::ComposeRamp(Plot, 5000.f, 30.f, Ramp);
+		float Steepest = 0.f, Highest = -1.f, Lowest = MAX_flt;
+		bool bInside = true;
+		for (const FKCShapePart& P : Ramp)
+		{
+			const FQuat Rot = FRotator(P.Pitch, P.Yaw, 0.f).Quaternion();
+			Steepest = FMath::Max(Steepest, P.Pitch);
+			for (const float SX : { -0.5f, 0.5f })
+			{
+				for (const float SY : { -0.5f, 0.5f })
+				{
+					// Top-face corners in world space.
+					const FVector Corner = P.Center + Rot.RotateVector(FVector(SX * P.Size.X, SY * P.Size.Y, 0.5f * P.Size.Z));
+					bInside &= FMath::Abs(Corner.X) <= Plot.X * 0.5f + 1.f && FMath::Abs(Corner.Y) <= Plot.Y * 0.5f + 1.f;
+					Highest = FMath::Max(Highest, Corner.Z);
+					Lowest = FMath::Min(Lowest, Corner.Z);
+				}
+			}
+		}
+		const FString Name = FString::Printf(TEXT("ramp on %.0fx%.0f"), Plot.X, Plot.Y);
+		TestTrue(Name + TEXT(" was built"), Ramp.Num() >= 2);
+		TestTrue(Name + TEXT(" is walkable (<= 30 deg)"), Steepest <= 30.01f);
+		TestTrue(Name + TEXT(" reaches the deck"), FMath::IsNearlyEqual(Highest, 5000.f, 1.f));
+		TestTrue(Name + TEXT(" starts at the street"), FMath::IsNearlyZero(Lowest, 1.f));
+		TestTrue(Name + TEXT(" stays inside its plot"), bInside);
+	}
+
 	// In a world where every low-city district is a housing terrace.
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
@@ -434,6 +465,7 @@ bool FKCStreamerTerracesTest::RunTest(const FString& Parameters)
 	Streamer->Zoning.TerraceShare = 1.f;
 	Streamer->Zoning.TopParkShare = Streamer->Zoning.TopArenaShare = Streamer->Zoning.TopMarketShare = Streamer->Zoning.TopIndustrialShare = 0.f;
 	Streamer->Zoning.TwoLevelShare = 0.3f;
+	Streamer->Zoning.RampShare = 0.f;
 	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena })
 	{
 		Streamer->Districts.Add(D).bBuild = false;

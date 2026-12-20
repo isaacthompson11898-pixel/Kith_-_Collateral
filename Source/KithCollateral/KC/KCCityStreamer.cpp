@@ -374,6 +374,57 @@ void AKCCityStreamer::ComposeShape(EKCShape Shape, const FVector2D& PlotSize, fl
 	}
 }
 
+void AKCCityStreamer::ComposeRamp(const FVector2D& PlotSize, float Rise, float MaxSlope, TArray<FKCShapePart>& Out)
+{
+	const float Lane = 400.f, Gap = 100.f, Landing = 400.f, Thick = 50.f;
+	// Work along the plot's long side; turn the result if that's Y.
+	const bool bAlongY = PlotSize.Y > PlotSize.X;
+	const FVector2D Local = bAlongY ? FVector2D(PlotSize.Y, PlotSize.X) : PlotSize;
+	const float Run = Local.X - 2.f * Landing;
+	if (Run < 500.f || Local.Y < 2.f * Lane + Gap || Rise <= 0.f)
+	{
+		return;
+	}
+	const int32 Flights = FMath::Max(1, FMath::CeilToInt(Rise / (Run * FMath::Tan(FMath::DegreesToRadians(MaxSlope)))));
+	const float Step = Rise / Flights;
+	const float Slope = FMath::RadiansToDegrees(FMath::Atan2(Step, Run));
+	const float Length = FMath::Sqrt(FMath::Square(Run) + FMath::Square(Step));
+	const float LaneY = (Lane + Gap) * 0.5f;
+	TArray<FKCShapePart> Parts;
+	auto Add = [&Parts](const FVector& Center, const FVector& Size, float Yaw, float Pitch)
+	{
+		FKCShapePart& Part = Parts.AddDefaulted_GetRef();
+		Part.Center = Center;
+		Part.Size = Size;
+		Part.Yaw = Yaw;
+		Part.Pitch = Pitch;
+	};
+	for (int32 F = 0; F < Flights; ++F)
+	{
+		// Even flights climb towards +X on one lane, odd ones back towards -X on the other.
+		const float Dir = F % 2 == 0 ? 1.f : -1.f;
+		const float Y = F % 2 == 0 ? -LaneY : LaneY;
+		const FQuat Rot = FRotator(Slope, Dir > 0.f ? 0.f : 180.f, 0.f).Quaternion();
+		const FVector SurfaceMid(0.f, Y, Step * (F + 0.5f));
+		Add(SurfaceMid - Rot.GetUpVector() * Thick * 0.5f, FVector(Length, Lane, Thick), Dir > 0.f ? 0.f : 180.f, Slope);
+		// Landing at the end this flight reaches, across both lanes; the last one runs out to the plot edge.
+		const float Top = Step * (F + 1);
+		const bool bLast = F == Flights - 1;
+		const float LandLength = bLast ? Local.X * 0.5f - Run * 0.5f : Landing;
+		Add(FVector(Dir * (Run * 0.5f + LandLength * 0.5f), 0.f, Top - Thick * 0.5f), FVector(LandLength, 2.f * Lane + Gap, Thick), 0.f, 0.f);
+	}
+	for (FKCShapePart& Part : Parts)
+	{
+		if (bAlongY)
+		{
+			// Quarter turn: X -> Y. Boxes keep their own axes and turn with Yaw.
+			Part.Center = FVector(-Part.Center.Y, Part.Center.X, Part.Center.Z);
+			Part.Yaw += 90.f;
+		}
+		Out.Add(Part);
+	}
+}
+
 bool AKCCityStreamer::BuildShape(const FBox2D& Plot, float BaseZ, const FKCDistrictProfile& Rules, float HeightCap, float MinHeightHere, float Footprint,
 	FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
 {
@@ -403,7 +454,7 @@ bool AKCCityStreamer::BuildShape(const FBox2D& Plot, float BaseZ, const FKCDistr
 		const bool bSideways = FMath::IsNearlyEqual(FMath::Abs(FMath::Fmod(Part.Yaw, 180.f)), 90.f);
 		const FVector Local = bSideways ? FVector(Part.Size.Y, Part.Size.X, Part.Size.Z) : Part.Size;
 		const FVector Scale = Local / Bounds.GetSize();
-		const FQuat Rot(FVector::UpVector, FMath::DegreesToRadians(Part.Yaw));
+		const FQuat Rot = FRotator(Part.Pitch, Part.Yaw, 0.f).Quaternion();
 		const FVector Location = Ground + Part.Center - Rot.RotateVector(Bounds.GetCenter() * Scale);
 		UHierarchicalInstancedStaticMeshComponent*& Component = ByMesh.FindOrAdd(Mesh);
 		if (!Component)
@@ -436,6 +487,28 @@ bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView
 	}
 	Part->AddInstance(PlotRelative * FTransform(Ground), /*bWorldSpace=*/true);
 	return true;
+}
+
+void AKCCityStreamer::PlaceParts(TConstArrayView<FKCShapePart> Parts, const FVector& Origin, UStaticMesh* Mesh,
+	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	if (!Mesh)
+	{
+		return;
+	}
+	const FBox Bounds = Mesh->GetBoundingBox();
+	UHierarchicalInstancedStaticMeshComponent*& Component = ByMesh.FindOrAdd(Mesh);
+	if (!Component)
+	{
+		Component = TakeComponent(Mesh);
+		Into.Parts.Add(Component);
+	}
+	for (const FKCShapePart& Part : Parts)
+	{
+		const FVector Scale = Part.Size / Bounds.GetSize();
+		const FQuat Rot = FRotator(Part.Pitch, Part.Yaw, 0.f).Quaternion();
+		Component->AddInstance(FTransform(Rot, Origin + Part.Center - Rot.RotateVector(Bounds.GetCenter() * Scale), Scale), /*bWorldSpace=*/true);
+	}
 }
 
 void AKCCityStreamer::AddBox(UStaticMesh* Mesh, const FBox& World, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
@@ -535,12 +608,26 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 		const FKCDistrictProfile& Top = RulesFor(Cell.Top);
 		const bool bTwoLevel = Picks.FRand() < Zoning.TwoLevelShare;
 		const bool bTopBuild = Picks.FRand() < Chance * Top.Density;
+		const bool bRamp = Picks.FRand() < Zoning.RampShare;
 		if (IsExcluded(Lot))
 		{
 			continue;
 		}
 		const float DeckTop = GroundZ + Cell.DeckHeight;
 		const FBox2D DeckArea = Lot.ExpandBy(Layout.Pavement + Layout.StreetWidth * 0.5f);
+		if (bRamp)
+		{
+			// The deck rings the lot (the margins over the streets) and the lot itself is the stairwell.
+			const float Z0 = DeckTop - DeckThickness;
+			AddBox(Deck, FBox(FVector(DeckArea.Min, Z0), FVector(DeckArea.Max.X, Lot.Min.Y, DeckTop)), ByMesh, Loaded);
+			AddBox(Deck, FBox(FVector(DeckArea.Min.X, Lot.Max.Y, Z0), FVector(DeckArea.Max, DeckTop)), ByMesh, Loaded);
+			AddBox(Deck, FBox(FVector(DeckArea.Min.X, Lot.Min.Y, Z0), FVector(Lot.Min.X, Lot.Max.Y, DeckTop)), ByMesh, Loaded);
+			AddBox(Deck, FBox(FVector(Lot.Max.X, Lot.Min.Y, Z0), FVector(DeckArea.Max.X, Lot.Max.Y, DeckTop)), ByMesh, Loaded);
+			TArray<FKCShapePart> Ramp;
+			ComposeRamp(Lot.GetSize(), Cell.DeckHeight, 30.f, Ramp);
+			PlaceParts(Ramp, FVector(Lot.GetCenter(), GroundZ), Deck, ByMesh, Loaded);
+			continue;
+		}
 		AddBox(Deck, FBox(FVector(DeckArea.Min, DeckTop - DeckThickness), FVector(DeckArea.Max, DeckTop)), ByMesh, Loaded);
 		if (bTwoLevel && Top.bBuild)
 		{
