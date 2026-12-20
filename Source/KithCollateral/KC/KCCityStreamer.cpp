@@ -165,9 +165,17 @@ void AKCCityStreamer::UpdateAround(const FVector& Location, float Speed, int32 M
 		{
 			break;
 		}
-		if (!Tiles.Contains(Tile))
+		const FTile* Existing = Tiles.Find(Tile);
+		const FBox2D Bounds(FVector2D(Tile) * TileSize, (FVector2D(Tile) + 1.f) * TileSize);
+		const float DetailReach = FMath::Max(0.f, DetailRadius) * (Existing && Existing->bDetailed ? 1.3f : 1.f);
+		const bool bDetailed = bEnableDetails && Bounds.ComputeSquaredDistanceToPoint(Here) <= FMath::Square(DetailReach);
+		if (!Existing || Existing->bDetailed != bDetailed)
 		{
-			LoadTile(Tile);
+			if (Existing)
+			{
+				UnloadTile(Tile);
+			}
+			LoadTile(Tile, bDetailed);
 			SetTileCollision(Tiles[Tile], NearEnoughToTouch(Tile));
 			--Budget;
 		}
@@ -723,6 +731,10 @@ bool AKCCityStreamer::BuildShape(const FBox2D& Plot, float BaseZ, const FKCDistr
 		}
 		Component->AddInstance(FTransform(Rot, Location, Scale), /*bWorldSpace=*/true);
 	}
+	if (Into.bDetailed)
+	{
+		DressShape(Parts, Ground, Limit, Rules, ByMesh, Into);
+	}
 	return true;
 }
 
@@ -746,6 +758,236 @@ bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView
 	}
 	Part->AddInstance(PlotRelative * FTransform(Ground), /*bWorldSpace=*/true);
 	return true;
+}
+
+void AKCCityStreamer::BuildServiceYard(const FBox2D& Yard, float BaseZ, float HeightCap, const FKCDistrictProfile& Rules, int32 Seed,
+	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	constexpr float AccessLane = 400.f, EdgeMargin = 100.f, EquipmentGap = 200.f;
+	constexpr int32 MaxEquipment = 16;
+	if (!Yard.bIsValid || Rules.ServiceYardMeshes.IsEmpty() || HeightCap <= 0.f)
+	{
+		return;
+	}
+	// Separate picks keep equipment changes from reshuffling the buildings in the rest of the tile.
+	FRandomStream Picks(Seed);
+	double Cursor = Yard.Min.X + EdgeMargin;
+	for (int32 Slot = 0; Slot < MaxEquipment; ++Slot)
+	{
+		const int32 Start = Picks.RandRange(0, Rules.ServiceYardMeshes.Num() - 1);
+		bool bFits = false;
+		for (int32 Attempt = 0; Attempt < Rules.ServiceYardMeshes.Num(); ++Attempt)
+		{
+			UStaticMesh* Mesh = Rules.ServiceYardMeshes[(Start + Attempt) % Rules.ServiceYardMeshes.Num()];
+			if (!Mesh)
+			{
+				continue;
+			}
+			const FBox Bounds = Mesh->GetBoundingBox();
+			const FVector Size = Bounds.GetSize();
+			if (!Bounds.IsValid || Size.ContainsNaN() || Size.GetMin() <= 1.f || Size.Z > HeightCap)
+			{
+				continue;
+			}
+			const bool bTurn = Size.Y > Size.X;
+			const FVector2D Foot = bTurn ? FVector2D(Size.Y, Size.X) : FVector2D(Size.X, Size.Y);
+			if (Cursor + Foot.X > Yard.Max.X - EdgeMargin || Foot.Y + AccessLane + EdgeMargin * 2.f > Yard.GetSize().Y)
+			{
+				continue;
+			}
+			const FVector Center(Cursor + Foot.X * 0.5, Yard.Max.Y - EdgeMargin - Foot.Y * 0.5, BaseZ);
+			const float Free = AKCCityBlockout::FreeHeightAt(GetWorld(), Center, FQuat::Identity, Foot * 0.5, HeightCap, this);
+			if (Size.Z > Free)
+			{
+				continue;
+			}
+			UHierarchicalInstancedStaticMeshComponent*& Part = ByMesh.FindOrAdd(Mesh);
+			if (!Part)
+			{
+				Part = TakeComponent(Mesh);
+				Into.Parts.Add(Part);
+			}
+			const FQuat Turn = bTurn ? FQuat(FVector::UpVector, UE_HALF_PI) : FQuat::Identity;
+			const FVector Pivot(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z);
+			Part->AddInstance(FTransform(Turn, Center - Turn.RotateVector(Pivot)), /*bWorldSpace=*/true);
+			Cursor += Foot.X + EquipmentGap;
+			bFits = true;
+			break;
+		}
+		if (!bFits)
+		{
+			break;
+		}
+	}
+}
+
+void AKCCityStreamer::AddDetail(UStaticMesh* Mesh, const FTransform& Transform,
+	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	if (!Mesh) return;
+	UHierarchicalInstancedStaticMeshComponent*& Part = ByMesh.FindOrAdd(Mesh);
+	if (!Part)
+	{
+		Part = TakeComponent(Mesh);
+		Into.Parts.Add(Part);
+		Part->SetCullDistances(FMath::Max(10000.f, DetailRadius * 0.7f), FMath::Max(10000.f, DetailRadius));
+	}
+	Part->AddInstance(Transform, /*bWorldSpace=*/true);
+}
+
+void AKCCityStreamer::DressShape(TConstArrayView<FKCShapePart> Parts, const FVector& Ground, float HeightCap, const FKCDistrictProfile& Rules,
+	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	FRandomStream Picks(HashCombine(GetTypeHash(Ground), WorldSeed + 5471));
+	int32 Mounted = 0, RoofCount = 0, Trimmed = 0;
+	TArray<FBox, TInlineAllocator<16>> MountedBounds;
+	for (int32 Index = 0; Index < Parts.Num(); ++Index)
+	{
+		const FKCShapePart& Shape = Parts[Index];
+		if (Shape.Primitive != FKCShapePart::Box || !FMath::IsNearlyZero(Shape.Pitch)) continue;
+		const FBox Wall(Ground + Shape.Center - Shape.Size * 0.5, Ground + Shape.Center + Shape.Size * 0.5);
+		auto ClearOfOtherParts = [&](const FBox& Candidate)
+		{
+			for (int32 Other = 0; Other < Parts.Num(); ++Other)
+			{
+				if (Other == Index) continue;
+				const FKCShapePart& P = Parts[Other];
+				if (Candidate.Intersect(FBox(Ground + P.Center - P.Size * 0.5, Ground + P.Center + P.Size * 0.5))) return false;
+			}
+			return true;
+		};
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			const int32 Axis = Side / 2, Along = 1 - Axis;
+			const float Sign = Side % 2 ? 1.f : -1.f;
+			FVector Normal = FVector::ZeroVector;
+			Normal[Axis] = Sign;
+			FVector Face = Wall.GetCenter();
+			Face[Axis] = Side % 2 ? Wall.Max[Axis] : Wall.Min[Axis];
+			const FQuat Facing = Normal.Rotation().Quaternion();
+			auto Mount = [&](const FKCCityAttachment& Spec, float Bottom, float AlongOffset)
+			{
+				if (!Spec.Mesh || Mounted >= 16) return;
+				const FQuat Orient(FVector::UpVector, FMath::DegreesToRadians(Spec.Yaw));
+				const FBox Aligned = Spec.Mesh->GetBoundingBox().TransformBy(FTransform(Orient));
+				const FVector Size = Aligned.GetSize();
+				if (Size.ContainsNaN() || Size.GetMin() <= 0.f || Size.X > 180.f
+					|| Size.Y + FMath::Abs(AlongOffset) * 2.f + 100.f > Shape.Size[Along]
+					|| Bottom + Size.Z > Wall.Max.Z - 30.f) return;
+				FVector Anchor = Face + Normal * 3.f;
+				Anchor[Along] += AlongOffset;
+				Anchor.Z = Bottom;
+				const FVector Pivot(Aligned.Min.X, Aligned.GetCenter().Y, Aligned.Min.Z);
+				const FTransform Transform(Facing * Orient, Anchor - Facing.RotateVector(Pivot));
+				const FBox Occupied = Spec.Mesh->GetBoundingBox().TransformBy(Transform);
+				if (!ClearOfOtherParts(Occupied) || MountedBounds.ContainsByPredicate([&](const FBox& Other) { return Other.Intersect(Occupied); })) return;
+				AddDetail(Spec.Mesh, Transform, ByMesh, Into);
+				MountedBounds.Add(Occupied);
+				++Mounted;
+			};
+			if (Side == 2 && FMath::IsNearlyEqual(Wall.Min.Z, Ground.Z, 1.f))
+			{
+				Mount(Rules.Entrance, Ground.Z + 12.f, 0.f);
+			}
+			if (!Rules.Signs.IsEmpty() && Side % 2 == 0)
+			{
+				Mount(Rules.Signs[Picks.RandRange(0, Rules.Signs.Num() - 1)], Wall.Min.Z + 420.f, 0.f);
+			}
+			if (!Rules.WallDetails.IsEmpty())
+			{
+				for (float Offset : { -0.3f, 0.3f })
+				{
+					Mount(Rules.WallDetails[Picks.RandRange(0, Rules.WallDetails.Num() - 1)],
+						Wall.Min.Z + 350.f, Shape.Size[Along] * Offset);
+				}
+			}
+			// Sills, a mid-rise belt and a roof cornice add depth without drawing every storey as separate geometry.
+			if (FacadeTrimPiece && Trimmed < 24)
+			{
+				TArray<double, TInlineAllocator<3>> Bands{ Wall.Min.Z + 320.f };
+				if (Shape.Size.Z > 1800.f) Bands.Add(Wall.Min.Z + 1200.f);
+				if (Shape.Size.Z > 500.f) Bands.Add(Wall.Max.Z - 30.f);
+				for (const double Z : Bands)
+				{
+					if (Trimmed >= 24) break;
+					if (Z >= Wall.Max.Z || Z <= Wall.Min.Z + 50.f) continue;
+					FVector Mid = Face + Normal * 20.f, Size(30.f, 30.f, 25.f);
+					Mid.Z = Z;
+					Size[Along] = Shape.Size[Along] - 20.f;
+					const FBox Band(Mid - Size * 0.5, Mid + Size * 0.5);
+					if (Size[Along] > 100.f && ClearOfOtherParts(Band))
+					{
+						AddBox(FacadeTrimPiece, Band, ByMesh, Into);
+						++Trimmed;
+					}
+				}
+			}
+		}
+		if (!Rules.RoofDetails.IsEmpty() && RoofCount < 2)
+		{
+			UStaticMesh* Mesh = Rules.RoofDetails[Picks.RandRange(0, Rules.RoofDetails.Num() - 1)];
+			if (!Mesh) continue;
+			const FBox Bounds = Mesh->GetBoundingBox();
+			const FVector Size = Bounds.GetSize();
+			if (Size.ContainsNaN() || Size.GetMin() <= 0.f || Size.X + 200.f > Shape.Size.X * 0.5f || Size.Y + 200.f > Shape.Size.Y * 0.5f) continue;
+			const FVector Target(Wall.GetCenter().X + Shape.Size.X * 0.25, Wall.GetCenter().Y - Shape.Size.Y * 0.25, Wall.Max.Z + 2.f);
+			const FTransform Transform(Target - FVector(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z));
+			const FBox Occupied = Bounds.TransformBy(Transform);
+			const float Free = AKCCityBlockout::FreeHeightAt(GetWorld(), Target, FQuat::Identity, FVector2D(Size) * 0.5, Size.Z + 100.f, this);
+			if (Occupied.Max.Z <= Ground.Z + HeightCap - 30.f && Size.Z <= Free && ClearOfOtherParts(Occupied))
+			{
+				AddDetail(Mesh, Transform, ByMesh, Into);
+				++RoofCount;
+			}
+		}
+	}
+}
+
+void AKCCityStreamer::DressStreet(const FBox2D& Lot, const FBox2D& Inner, float BaseZ, float HeightCap, const FKCDistrictProfile& Rules,
+	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	const float Width = Inner.Min.X - Lot.Min.X;
+	if (!PavementPiece || Width < 100.f) return;
+	constexpr float KerbHeight = 12.f, ClearPath = 200.f, CornerGap = 500.f;
+	FRandomStream Picks(HashCombine(GetTypeHash(Lot.Min), WorldSeed + 1877));
+	// This surface is confined to a built lot, so it cannot seal a terrace ramp opening.
+	if (!FMath::IsNearlyEqual(BaseZ, GroundZ, 1.f))
+	{
+		AddBox(RoadPiece, FBox(FVector(Lot.Min, BaseZ - 4.f), FVector(Lot.Max, BaseZ + 0.5f)), ByMesh, Into);
+	}
+	for (int32 Side = 0; Side < 4; ++Side)
+	{
+		const int32 Axis = Side / 2, Along = 1 - Axis;
+		const float Sign = Side % 2 ? 1.f : -1.f;
+		const double Outer = Side % 2 ? Lot.Max[Axis] : Lot.Min[Axis];
+		FVector2D Lo = Lot.Min, Hi = Lot.Max;
+		if (Side % 2) Lo[Axis] = Inner.Max[Axis]; else Hi[Axis] = Inner.Min[Axis];
+		if (Axis == 1) { Lo.X = Inner.Min.X; Hi.X = Inner.Max.X; }
+		AddBox(PavementPiece, FBox(FVector(Lo, BaseZ), FVector(Hi, BaseZ + KerbHeight)), ByMesh, Into);
+		const float Length = Lot.GetSize()[Along] - CornerGap * 2.f;
+		const int32 Slots = FMath::Clamp(FMath::FloorToInt(Length / 1500.f), 0, 8);
+		for (int32 Slot = 0; Slot < Slots; ++Slot)
+		{
+			UStaticMesh* Mesh = Slot % 2 == 0 ? Rules.StreetLamp.Get()
+				: Rules.StreetFurniture.IsEmpty() ? nullptr : Rules.StreetFurniture[Picks.RandRange(0, Rules.StreetFurniture.Num() - 1)].Get();
+			if (!Mesh) continue;
+			const FBox Bounds = Mesh->GetBoundingBox();
+			const FVector Size = Bounds.GetSize();
+			if (Size.ContainsNaN() || Size.GetMin() <= 0.f || Size.Z + KerbHeight > HeightCap) continue;
+			// Long axis runs along the kerb. Leave a continuous 2 m walking strip beside the building.
+			const float Yaw = (Size.X >= Size.Y ? (Along == 0 ? 0.f : 90.f) : (Along == 0 ? 90.f : 0.f)) + (Side % 2 ? 180.f : 0.f);
+			const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(Yaw));
+			const FBox Aligned = Bounds.TransformBy(FTransform(Rotation));
+			const FVector Foot = Aligned.GetSize();
+			if (Foot[Axis] + ClearPath + 40.f > Width || Foot[Along] > 1000.f) continue;
+			FVector Target = FVector(Lot.GetCenter(), BaseZ + KerbHeight);
+			Target[Along] = Lot.Min[Along] + CornerGap + Length * (Slot + 0.5f) / Slots;
+			Target[Axis] = Outer - Sign * (Foot[Axis] * 0.5 + 20.f);
+			const FTransform Transform(Rotation, Target - FVector(Aligned.GetCenter().X, Aligned.GetCenter().Y, Aligned.Min.Z));
+			const float Free = AKCCityBlockout::FreeHeightAt(GetWorld(), Target, FQuat::Identity, FVector2D(Foot) * 0.5, HeightCap, this);
+			if (Size.Z <= Free) AddDetail(Mesh, Transform, ByMesh, Into);
+		}
+	}
 }
 
 FBox2D AKCCityStreamer::ClipToCorridors(const FBox2D& Box, float Spacing, float Width)
@@ -823,15 +1065,47 @@ void AKCCityStreamer::AddBox(UStaticMesh* Mesh, const FBox& World, TMap<UStaticM
 	Component->AddInstance(FTransform(FQuat::Identity, World.GetCenter() - Bounds.GetCenter() * Scale, Scale), /*bWorldSpace=*/true);
 }
 
-void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
+void AKCCityStreamer::LoadTile(const FIntPoint& Tile, bool bDetailed)
 {
 	FTile& Loaded = Tiles.Add(Tile);
+	Loaded.bDetailed = bDetailed;
 	const FVector2D Center = TileCenter(Tile);
 	const int32 Seed = TileSeed(Tile, WorldSeed);
 	FRandomStream Picks(Seed + 104729);
 	// Lots stop half a street short of the tile edge, so neighbouring tiles meet across a full-width street.
 	const FVector2D Half(FMath::Max(1000.f, (TileSize - Layout.StreetWidth) * 0.5f));
 	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*> ByMesh;
+	if (bDetailed && RoadPiece)
+	{
+		// Paint only streamed ground; cut the hand-built areas out instead of covering their floors.
+		TArray<FBox2D> Patches{ FBox2D(Center - FVector2D(TileSize * 0.5f), Center + FVector2D(TileSize * 0.5f)) };
+		for (const FBox2D& Excluded : Exclusions)
+		{
+			TArray<FBox2D> Remaining;
+			for (const FBox2D& Patch : Patches)
+			{
+				if (!Patch.Intersect(Excluded))
+				{
+					Remaining.Add(Patch);
+					continue;
+				}
+				const FVector2D Lo(FMath::Max(Patch.Min.X, Excluded.Min.X), FMath::Max(Patch.Min.Y, Excluded.Min.Y));
+				const FVector2D Hi(FMath::Min(Patch.Max.X, Excluded.Max.X), FMath::Min(Patch.Max.Y, Excluded.Max.Y));
+				for (const FBox2D& Piece : { FBox2D(Patch.Min, FVector2D(Lo.X, Patch.Max.Y)),
+					FBox2D(FVector2D(Hi.X, Patch.Min.Y), Patch.Max),
+					FBox2D(FVector2D(Lo.X, Patch.Min.Y), FVector2D(Hi.X, Lo.Y)),
+					FBox2D(FVector2D(Lo.X, Hi.Y), FVector2D(Hi.X, Patch.Max.Y)) })
+				{
+					if (Piece.GetSize().GetMin() > 1.f) Remaining.Add(Piece);
+				}
+			}
+			Patches = MoveTemp(Remaining);
+		}
+		for (const FBox2D& Patch : Patches)
+		{
+			AddBox(RoadPiece, FBox(FVector(Patch.Min, GroundZ - 5.f), FVector(Patch.Max, GroundZ + 0.5f)), ByMesh, Loaded);
+		}
+	}
 	FKCDistrictProfile General;
 	General.MinHeight = MinHeight;
 	General.MaxHeight = MaxHeight;
@@ -845,6 +1119,9 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 	// Builds one layer of a lot (split into plots if the district says so) on BaseZ; returns how many buildings went up.
 	auto BuildLayer = [&](const FBox2D& Lot, const FKCDistrictProfile& Rules, float BaseZ, float Cap, float Out, bool bSplit, TArray<FBox2D>* Footprints)
 	{
+		// Reserve the same footprint at both detail levels; approaching a tile must not resize its buildings.
+		const float Inset = bEnableDetails ? FMath::Clamp<double>(PavementWidth, 0.f, Lot.GetSize().GetMin() * 0.2) : 0.f;
+		const FBox2D Inner = Lot.ExpandBy(-Inset);
 		const TConstArrayView<TObjectPtr<UStaticMesh>> Meshes = Rules.Buildings.Num() > 0 ? Rules.Buildings : Buildings;
 		const float MinHere = FMath::Max(FMath::Min(Rules.MinHeight, Cap * 0.5f), Rules.MinFill * Cap);
 		const float Footprint = FMath::Lerp(1.f, EdgeFootprint, Out) * Rules.Footprint;
@@ -852,27 +1129,41 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 		// A plot gets a composed shape (L, T, round, ...) or a pack building, per the district's mix.
 		auto Place = [&](const FBox2D& Plot)
 		{
+			FBox2D BuildingPlot = Plot;
+			const double YardWidth = FMath::Min<double>(Rules.ServiceYardWidth, Plot.GetSize().Y * 0.3);
+			// Through-towers retain their full footprint; small plots retain enough room for a building.
+			const bool bYard = bSplit && !Rules.ServiceYardMeshes.IsEmpty() && YardWidth >= 600.f;
+			if (bYard)
+			{
+				BuildingPlot.Max.Y -= YardWidth;
+			}
 			const bool bShape = Rules.ShapeShare > 0.f && Rules.Shapes.Num() > 0 && Picks.FRand() < Rules.ShapeShare;
-			const bool bUp = bShape ? BuildShape(Plot, BaseZ, Rules, Cap, MinHere, Footprint, Picks, ByMesh, Loaded)
-				: BuildPlot(Plot, BaseZ, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
+			const bool bUp = bShape ? BuildShape(BuildingPlot, BaseZ, Rules, Cap, MinHere, Footprint, Picks, ByMesh, Loaded)
+				: BuildPlot(BuildingPlot, BaseZ, Meshes, Cap, MinHere, Footprint, Picks, ByMesh, Loaded);
 			Built += bUp;
 			if (bUp && Footprints)
 			{
-				Footprints->Add(Plot);
+				Footprints->Add(BuildingPlot);
+			}
+			if (bUp && bYard)
+			{
+				const FBox2D Yard(FVector2D(Plot.Min.X, BuildingPlot.Max.Y), Plot.Max);
+				BuildServiceYard(Yard, BaseZ, Cap, Rules, HashCombine(GetTypeHash(Plot.Min), Seed), ByMesh, Loaded);
 			}
 		};
 		if (!bSplit || Rules.Plots <= 1)
 		{
-			Place(Lot);
+			Place(Inner);
+			if (Loaded.bDetailed) DressStreet(Lot, Inner, BaseZ, Cap, Rules, ByMesh, Loaded);
 			return Built;
 		}
 		// Split into a grid of small plots with alleys between (slums, markets, the undercity).
-		const FVector2D Step = (Lot.GetSize() + FVector2D(Rules.AlleyWidth)) / Rules.Plots;
+		const FVector2D Step = (Inner.GetSize() + FVector2D(Rules.AlleyWidth)) / Rules.Plots;
 		for (int32 X = 0; X < Rules.Plots; ++X)
 		{
 			for (int32 Y = 0; Y < Rules.Plots; ++Y)
 			{
-				const FVector2D Min = Lot.Min + Step * FVector2D(X, Y);
+				const FVector2D Min = Inner.Min + Step * FVector2D(X, Y);
 				const FBox2D Plot(Min, Min + Step - FVector2D(Rules.AlleyWidth));
 				if (Plot.GetSize().GetMin() > 300.f)
 				{
@@ -880,6 +1171,7 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile)
 				}
 			}
 		}
+		if (Loaded.bDetailed) DressStreet(Lot, Inner, BaseZ, Cap, Rules, ByMesh, Loaded);
 		return Built;
 	};
 

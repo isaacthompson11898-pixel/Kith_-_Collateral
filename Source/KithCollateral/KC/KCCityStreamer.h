@@ -51,6 +51,19 @@ struct FKCShapePart
 	float Pitch = 0.f;
 };
 
+/** Reorients a pack mesh so its front points along +X, with Z up. Native dimensions are retained. */
+USTRUCT(BlueprintType)
+struct KITHCOLLATERAL_API FKCCityAttachment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detail")
+	TObjectPtr<UStaticMesh> Mesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detail")
+	float Yaw = 0.f;
+};
+
 /** How one district type builds its lots. */
 USTRUCT(BlueprintType)
 struct KITHCOLLATERAL_API FKCDistrictProfile
@@ -60,6 +73,33 @@ struct KITHCOLLATERAL_API FKCDistrictProfile
 	/** Meshes to pick from; empty = the streamer's general Buildings. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District")
 	TArray<TObjectPtr<UStaticMesh>> Buildings;
+
+	/** Equipment placed at native scale beside the building, inside a reserved service yard. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Service yard")
+	TArray<TObjectPtr<UStaticMesh>> ServiceYardMeshes;
+
+	/** Strip reserved along the plot's +Y edge, including a clear 4 m access lane. Zero disables yards. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Service yard", meta = (Units = "cm", ClampMin = "0"))
+	float ServiceYardWidth = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
+	FKCCityAttachment Entrance;
+
+	/** Wall-mounted equipment on exposed faces of composed box buildings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
+	TArray<FKCCityAttachment> WallDetails;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
+	TArray<FKCCityAttachment> Signs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
+	TArray<TObjectPtr<UStaticMesh>> RoofDetails;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
+	TObjectPtr<UStaticMesh> StreetLamp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
+	TArray<TObjectPtr<UStaticMesh>> StreetFurniture;
 
 	/** False = open ground (parks, arenas): the lots are left empty for later dressing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District")
@@ -371,6 +411,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer", meta = (ClampMin = "1"))
 	int32 TilesPerFrame = 1;
 
+	/** Nearby tiles gain facade and street detail. Rebuilding a tile uses the normal TilesPerFrame budget. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail")
+	bool bEnableDetails = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail", meta = (Units = "cm", ClampMin = "10000"))
+	float DetailRadius = 100000.f;
+
+	/** Reserved inside each lot, so furniture and signs cannot take space from the road or another building. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail", meta = (Units = "cm", ClampMin = "0"))
+	float PavementWidth = 450.f;
+
+	/** Dedicated box meshes with road, paving and metal-trim materials. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail")
+	TObjectPtr<UStaticMesh> RoadPiece;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail")
+	TObjectPtr<UStaticMesh> PavementPiece;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail")
+	TObjectPtr<UStaticMesh> FacadeTrimPiece;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer")
 	FKCBlockoutLayout Layout;
 
@@ -565,9 +626,10 @@ private:
 	{
 		TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Parts;
 		bool bCollision = false;
+		bool bDetailed = false;
 	};
 
-	void LoadTile(const FIntPoint& Tile);
+	void LoadTile(const FIntPoint& Tile, bool bDetailed);
 	/** The tile's share of the rail network: the lines on its -X and -Y edges and the station at its min corner. */
 	void BuildTransit(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	void UnloadTile(const FIntPoint& Tile);
@@ -585,6 +647,13 @@ private:
 	/** Builds one plot (world XY box) with the given meshes and limits; false if nothing fitted. */
 	bool BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere, float Footprint,
 		FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
+	void BuildServiceYard(const FBox2D& Yard, float BaseZ, float HeightCap, const FKCDistrictProfile& Rules, int32 Seed,
+		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
+	void AddDetail(UStaticMesh* Mesh, const FTransform& Transform, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
+	void DressShape(TConstArrayView<FKCShapePart> Parts, const FVector& Ground, float HeightCap, const FKCDistrictProfile& Rules,
+		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
+	void DressStreet(const FBox2D& Lot, const FBox2D& Inner, float BaseZ, float HeightCap, const FKCDistrictProfile& Rules,
+		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	bool IsExcluded(const FBox2D& WorldLot) const;
 	/** Rail runs underground in the core and under the hand-built city. */
 	bool IsUnderground(const FVector2D& Point, float Reach) const;

@@ -871,4 +871,109 @@ bool FKCStreamerTransitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerDetailTest, "KithCollateral.Streamer.Detail",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerDetailTest::RunTest(const FString& Parameters)
+{
+	// Plain housing everywhere, no terraces or rail; pavements, lamps and road each get their own mesh.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	World->BeginPlay();
+	const FVector View(50000.f, 50000.f, 0.f);
+	auto Spawn = [&](float DetailRadius)
+	{
+		AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+		Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
+		Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
+		Streamer->LoadRadius = 400000.f;	// keeps the first tiles loaded after the move below
+		Streamer->Zoning.TerraceShare = Streamer->Zoning.UpperShare = 0.f;
+		Streamer->bEnableDetails = true;
+		Streamer->DetailRadius = DetailRadius;
+		Streamer->PavementPiece = Cube;
+		Streamer->RoadPiece = Sphere;
+		for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Residential, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena })
+		{
+			FKCDistrictProfile& P = Streamer->Districts.Add(D);
+			P.Buildings = { Cylinder };
+			P.StreetLamp = Cone;
+		}
+		Streamer->UpdateAround(View, 0.f, 0);
+		return Streamer;
+	};
+	auto Boxes = [](AKCCityStreamer* Streamer, UStaticMesh* Mesh)
+	{
+		TArray<FBox> Out;
+		for (const UActorComponent* Comp : Streamer->GetComponents())
+		{
+			const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+			for (int32 i = 0; Part && Part->GetStaticMesh() == Mesh && i < Part->GetInstanceCount(); ++i)
+			{
+				FTransform Xf;
+				Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+				Out.Add(Mesh->GetBoundingBox().TransformBy(Xf));
+			}
+		}
+		return Out;
+	};
+
+	AKCCityStreamer* Near = Spawn(150000.f);
+	const TArray<FBox> Pavements = Boxes(Near, Cube), Lamps = Boxes(Near, Cone), Roads = Boxes(Near, Sphere), Buildings = Boxes(Near, Cylinder);
+	int32 FloatingLamps = 0, OnPavement = 0;
+	for (const FBox& L : Lamps)
+	{
+		// Standing on a kerb top (12 cm), inside a pavement strip.
+		FloatingLamps += !FMath::IsNearlyEqual(L.Min.Z, Near->GroundZ + 12.f, 1.0);
+		OnPavement += Pavements.ContainsByPredicate([&L](const FBox& P) { return FBox2D(FVector2D(P.Min), FVector2D(P.Max)).ExpandBy(1.f).IsInside(FVector2D(L.GetCenter())); });
+	}
+	int32 OnTheWalk = 0;
+	for (const FBox& B : Buildings)
+	{
+		const FBox2D Foot = FBox2D(FVector2D(B.Min), FVector2D(B.Max)).ExpandBy(-1.f);
+		OnTheWalk += Pavements.ContainsByPredicate([&Foot](const FBox& P) { return Foot.Intersect(FBox2D(FVector2D(P.Min), FVector2D(P.Max))); });
+	}
+	AddInfo(FString::Printf(TEXT("pavement strips %d, road patches %d, lamps %d (floating %d, on pavement %d), buildings %d (on the walk %d)"),
+		Pavements.Num(), Roads.Num(), Lamps.Num(), FloatingLamps, OnPavement, Buildings.Num(), OnTheWalk));
+	TestTrue(TEXT("pavements line the lots near the player"), Pavements.Num() > 20);
+	TestTrue(TEXT("streets are surfaced near the player"), Roads.Num() > 0);
+	TestTrue(TEXT("street lamps stand along the pavements"), Lamps.Num() > 10);
+	TestEqual(TEXT("lamps stand on the kerb"), FloatingLamps, 0);
+	TestEqual(TEXT("every lamp is on a pavement"), OnPavement, Lamps.Num());
+	TestEqual(TEXT("no building stands on the pavement"), OnTheWalk, 0);
+
+	// Moving away drops the detail again (rebuilt within the normal tile budget).
+	Near->UpdateAround(View + FVector(260000.f, 0.f, 0.f), 0.f, 0);
+	Near->UpdateAround(View + FVector(260000.f, 0.f, 0.f), 0.f, 0);
+	const int32 LampsAround = Boxes(Near, Cone).ContainsByPredicate([&](const FBox& L) { return FVector2D::Distance(FVector2D(L.GetCenter()), FVector2D(View)) < 40000.f; });	// inside the first tile only; its neighbour stays detailed
+	TestEqual(TEXT("detail drops away behind the player"), LampsAround, 0);
+	Near->Destroy();
+
+	// The same city without detail nearby: buildings identical, so approaching a tile never resizes it.
+	AKCCityStreamer* Far = Spawn(0.f);
+	TArray<FBox> Plain = Boxes(Far, Cylinder);
+	auto Key = [](const FBox& B) { return FIntVector(FMath::RoundToInt(B.Min.X), FMath::RoundToInt(B.Min.Y), FMath::RoundToInt(B.Max.Z)); };
+	TSet<FIntVector> PlainKeys;
+	for (const FBox& B : Plain)
+	{
+		PlainKeys.Add(Key(B));
+	}
+	int32 Changed = 0;
+	for (const FBox& B : Buildings)
+	{
+		Changed += !PlainKeys.Contains(Key(B));
+	}
+	AddInfo(FString::Printf(TEXT("buildings with detail %d, without %d, changed %d"), Buildings.Num(), Plain.Num(), Changed));
+	TestEqual(TEXT("same number of buildings either way"), Plain.Num(), Buildings.Num());
+	TestEqual(TEXT("detail never moves or resizes a building"), Changed, 0);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif
