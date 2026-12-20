@@ -128,6 +128,7 @@ void AKCCityStreamer::Tick(float DeltaTime)
 	LastViewLocation = View;
 	bHasLastView = true;
 	UpdateAround(View, Speed, TilesPerFrame);
+	UpdateTrains(View, GetWorld()->GetTimeSeconds());
 }
 
 void AKCCityStreamer::UpdateAround(const FVector& Location, float Speed, int32 MaxTiles)
@@ -182,6 +183,100 @@ int32 AKCCityStreamer::RailKind(int32 K, int32 MetroEvery, int32 CommuterEvery)
 	return MetroEvery > 0 && K % MetroEvery == 0 ? 1 : 0;
 }
 
+bool AKCCityStreamer::IsUnderground(const FVector2D& P, float Reach) const
+{
+	return FVector2D::Distance(P, CityCenter) < CoreRadius || IsExcluded(FBox2D(P - FVector2D(Reach), P + FVector2D(Reach)));
+}
+
+float AKCCityStreamer::RailTop(int32 Axis, int32 K) const
+{
+	const int32 Kind = RailKind(FMath::Abs(K), MetroEvery, CommuterEvery);
+	return Kind == 0 ? 0.f : GroundZ + (Kind == 2 ? CommuterHeight : MetroHeight) + (Axis == 1 ? CrossingRise : 0.f);
+}
+
+double AKCCityStreamer::TrainTravel(double Time, float StopSpacing, float Speed, float Dwell)
+{
+	const double Run = StopSpacing / FMath::Max(Speed, 1.f);
+	const double Cycle = Run + Dwell;
+	const double Hops = FMath::FloorToDouble(Time / Cycle);
+	const double Into = FMath::Clamp((Time - Hops * Cycle - Dwell) / Run, 0.0, 1.0);
+	// Cosine ease: pulls away from one stop and slows into the next.
+	return (Hops + (1.0 - FMath::Cos(Into * UE_DOUBLE_PI)) * 0.5) * StopSpacing;
+}
+
+void AKCCityStreamer::UpdateTrains(const FVector& View, double Time)
+{
+	const float S = Zoning.MainStreetSpacing;
+	if (!TrainPiece || S <= 0.f)
+	{
+		return;
+	}
+	if (!Trains)
+	{
+		Trains = NewObject<UInstancedStaticMeshComponent>(this, TEXT("Trains"));
+		Trains->SetupAttachment(GetRootComponent());
+		Trains->SetMobility(EComponentMobility::Movable);
+		Trains->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Trains->SetStaticMesh(TrainPiece);
+		Trains->RegisterComponent();
+	}
+	const FBox Bounds = TrainPiece->GetBoundingBox();
+	const float CarLength = Bounds.GetSize().X, Gap = 100.f;
+	TArray<FTransform> Cars;
+	const FVector2D V(View);
+	for (int32 Axis = 0; Axis < 2; ++Axis)
+	{
+		const int32 Other = 1 - Axis;
+		const float Lo = V[Axis] - LoadRadius, Hi = V[Axis] + LoadRadius;
+		for (int32 K = FMath::FloorToInt((V[Other] - LoadRadius) / S); K <= FMath::CeilToInt((V[Other] + LoadRadius) / S); ++K)
+		{
+			const float Top = RailTop(Axis, K);
+			if (Top <= 0.f)
+			{
+				continue;
+			}
+			// Metro stops at every crossing; commuter trains only where a metro line crosses.
+			const bool bCommuter = RailKind(FMath::Abs(K), MetroEvery, CommuterEvery) == 2;
+			const float Stop = bCommuter && MetroEvery > 0 ? S * MetroEvery : S;
+			const int32 NumCars = bCommuter ? CommuterCars : MetroCars;
+			const double Headway = double(Stop) * TrainHeadway;
+			const double Travel = TrainTravel(Time, Stop, TrainSpeed, TrainDwell);
+			for (const int32 Dir : { 1, -1 })
+			{
+				// Each way on its own track; the timetable runs the same both ways, mirrored.
+				const double Phase = FMath::Fmod(Dir * Travel, Headway);
+				const float Across = K * S + Dir * ViaductWidth * 0.25f;
+				const FQuat Rot = FRotator(0.f, (Axis == 0 ? 0.f : 90.f) + (Dir > 0 ? 0.f : 180.f), 0.f).Quaternion();
+				for (int64 N = FMath::FloorToInt64((Lo - Phase) / Headway); N * Headway + Phase <= Hi; ++N)
+				{
+					const double Mid = N * Headway + Phase;
+					for (int32 C = 0; C < NumCars; ++C)
+					{
+						FVector2D P;
+						P[Axis] = Mid + (C - (NumCars - 1) * 0.5f) * (CarLength + Gap);
+						P[Other] = Across;
+						if (!IsUnderground(P, CarLength * 0.5f))
+						{
+							// Wheels on the track bed (40 cm over the deck).
+							const FVector At(P, Top + 40.f);
+							Cars.Emplace(Rot, At - Rot.RotateVector(FVector(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z)));
+						}
+					}
+				}
+			}
+		}
+	}
+	if (Cars.Num() == Trains->GetInstanceCount())
+	{
+		Trains->BatchUpdateInstancesTransforms(0, Cars, /*bWorldSpace=*/true, /*bMarkRenderStateDirty=*/true);
+	}
+	else
+	{
+		Trains->ClearInstances();
+		Trains->AddInstances(Cars, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+	}
+}
+
 void AKCCityStreamer::BuildTransit(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
 {
 	UStaticMesh* Mesh = TransitPiece ? TransitPiece.Get() : DeckPiece ? DeckPiece.Get() : BoxPieces.Num() > 0 ? BoxPieces[0].Get() : nullptr;
@@ -191,17 +286,8 @@ void AKCCityStreamer::BuildTransit(const FIntPoint& Tile, TMap<UStaticMesh*, UHi
 		return;
 	}
 	const FVector2D Min = FVector2D(Tile) * TileSize, Max = Min + FVector2D(TileSize);
-	// Underground in the core and under the hand-built city, so nothing cuts through either.
-	auto Underground = [&](const FVector2D& P, float Reach)
-	{
-		return FVector2D::Distance(P, CityCenter) < CoreRadius || IsExcluded(FBox2D(P - FVector2D(Reach), P + FVector2D(Reach)));
-	};
-	// Deck top of the line on main street K running along Axis (0 = along X); <= 0 when it carries no rail.
-	auto LineTop = [&](int32 Axis, int32 K)
-	{
-		const int32 Kind = RailKind(FMath::Abs(K), MetroEvery, CommuterEvery);
-		return Kind == 0 ? 0.f : GroundZ + (Kind == 2 ? CommuterHeight : MetroHeight) + (Axis == 1 ? CrossingRise : 0.f);
-	};
+	auto Underground = [this](const FVector2D& P, float Reach) { return IsUnderground(P, Reach); };
+	auto LineTop = [this](int32 Axis, int32 K) { return RailTop(Axis, K); };
 	// A box spanning From..To along Axis at Across on the other axis, Width wide, Z0..Z1.
 	auto Strip = [&](int32 Axis, float Across, float From, float To, float Width, float Z0, float Z1)
 	{

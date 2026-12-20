@@ -801,8 +801,71 @@ bool FKCStreamerTransitTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("lines run underground in the core"), InCore, 0);
 	TestTrue(TEXT("stations were built"), Towers > 5);
 	TestTrue(TEXT("stations have platforms both sides"), Platforms >= 4);
-	// A train (4.5 m) on a lower line clears the viaduct crossing over it.
-	TestTrue(TEXT("crossings clear a train"), Streamer->CrossingRise - Streamer->ViaductDepth >= 450.f + 40.f);
+	// A train (5.2 m, on a 40 cm track bed) on a lower line clears the viaduct crossing over it.
+	TestTrue(TEXT("crossings clear a train"), Streamer->CrossingRise - Streamer->ViaductDepth >= 520.f + 40.f);
+
+	// Timetable: standing at a stop for the dwell, then one stop further each cycle, never going backwards.
+	const float Stop = 100000.f, Speed = Streamer->TrainSpeed, Dwell = Streamer->TrainDwell;
+	const double Cycle = Stop / Speed + Dwell;
+	TestEqual(TEXT("starts at a stop"), AKCCityStreamer::TrainTravel(0.0, Stop, Speed, Dwell), 0.0, 1.0);
+	TestEqual(TEXT("waits out the dwell"), AKCCityStreamer::TrainTravel(Dwell * 0.9, Stop, Speed, Dwell), 0.0, 1.0);
+	TestEqual(TEXT("reaches the next stop"), AKCCityStreamer::TrainTravel(Cycle, Stop, Speed, Dwell), double(Stop), 1.0);
+	TestEqual(TEXT("halfway at mid-run"), AKCCityStreamer::TrainTravel(Dwell + Stop / Speed * 0.5, Stop, Speed, Dwell), Stop * 0.5, 1.0);
+	bool bForward = true;
+	for (double T = 0.0, Last = 0.0; T < Cycle * 3.0; T += 1.0)
+	{
+		const double Now = AKCCityStreamer::TrainTravel(T, Stop, Speed, Dwell);
+		bForward &= Now >= Last - 0.01;
+		Last = Now;
+	}
+	TestTrue(TEXT("never runs backwards"), bForward);
+
+	// Trains: at time 0 every one stands at a station, on a track over a rail street, never in the core.
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	Streamer->TrainPiece = Cylinder;
+	auto CarsNow = [&](double Time)
+	{
+		Streamer->UpdateTrains(FVector(200000.f, 0.f, 0.f), Time);
+		TArray<FVector> Out;
+		for (const UActorComponent* Comp : Streamer->GetComponents())
+		{
+			const UInstancedStaticMeshComponent* Part = Cast<UInstancedStaticMeshComponent>(Comp);
+			for (int32 i = 0; Part && Part->GetStaticMesh() == Cylinder && i < Part->GetInstanceCount(); ++i)
+			{
+				FTransform Xf;
+				Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+				Out.Add(Cylinder->GetBoundingBox().TransformBy(Xf).GetCenter());
+			}
+		}
+		return Out;
+	};
+	const TArray<FVector> AtStops = CarsNow(0.0);
+	int32 OffTrack = 0, TrainsInCore = 0;
+	for (const FVector& Car : AtStops)
+	{
+		// The track is a quarter of the viaduct either side of a rail street's centre line.
+		bool bOnTrack = false;
+		for (int32 Axis = 0; Axis < 2; ++Axis)
+		{
+			const int32 K = FMath::RoundToInt(Car[Axis] / S);
+			const float Off = FMath::Abs(Car[Axis] - K * S);
+			bOnTrack |= AKCCityStreamer::RailKind(FMath::Abs(K), Streamer->MetroEvery, Streamer->CommuterEvery) > 0
+				&& FMath::IsNearlyEqual(Off, Streamer->ViaductWidth * 0.25f, 1.f) && IsTop(Car.Z - 90.f);
+		}
+		OffTrack += !bOnTrack;
+		TrainsInCore += FVector2D::Distance(FVector2D(Car), Streamer->CityCenter) < Streamer->CoreRadius;
+	}
+	const TArray<FVector> Later = CarsNow(Dwell + Stop / Speed * 0.5);
+	int32 Moved = 0;
+	for (int32 i = 0; i < FMath::Min(AtStops.Num(), Later.Num()); ++i)
+	{
+		Moved += !AtStops[i].Equals(Later[i], 100.f);
+	}
+	AddInfo(FString::Printf(TEXT("train cars %d (off track %d, in core %d), moved %d"), AtStops.Num(), OffTrack, TrainsInCore, Moved));
+	TestTrue(TEXT("trains run"), AtStops.Num() > 20);
+	TestEqual(TEXT("cars ride the tracks"), OffTrack, 0);
+	TestEqual(TEXT("no trains above ground in the core"), TrainsInCore, 0);
+	TestTrue(TEXT("trains move along the timetable"), Moved > AtStops.Num() / 2);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

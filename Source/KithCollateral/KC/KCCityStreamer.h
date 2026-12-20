@@ -6,6 +6,7 @@
 #include "KCCityStreamer.generated.h"
 
 class UHierarchicalInstancedStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 class UStaticMesh;
 
 /** City district types (phase 1 zoning). */
@@ -448,9 +449,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
 	float CrossingRise = 900.f;
 
-	/** Two tracks wide. */
+	/** Two tracks wide (track centres a quarter of this either side of the middle). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
-	float ViaductWidth = 1000.f;
+	float ViaductWidth = 1200.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm"))
 	float ViaductDepth = 200.f;
@@ -470,6 +471,34 @@ public:
 	/** Viaducts, platforms and station towers; empty = the deck piece. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit")
 	TObjectPtr<UStaticMesh> TransitPiece;
+
+	/** One train car at its own size, length along X; empty = no trains. Trains run to a fixed timetable worked out from
+	 *  the clock (nothing saved): one every TrainHeadway stops each way, dwelling TrainDwell at every stop. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit")
+	TObjectPtr<UStaticMesh> TrainPiece;
+
+	/** Average speed between stops (it eases in and out of them). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "cm/s", ClampMin = "100"))
+	float TrainSpeed = 2200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (Units = "s"))
+	float TrainDwell = 20.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (ClampMin = "1"))
+	int32 TrainHeadway = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (ClampMin = "1"))
+	int32 MetroCars = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Transit", meta = (ClampMin = "1"))
+	int32 CommuterCars = 4;
+
+	/** How far a train has run along its line by Time: whole stop-to-stop hops plus the eased part of the current one,
+	 *  standing at a stop for Dwell at the start of each hop. Pure so it can be tested. */
+	static double TrainTravel(double Time, float StopSpacing, float Speed, float Dwell);
+
+	/** Moves the trains within LoadRadius of View to where the timetable puts them at Time. */
+	void UpdateTrains(const FVector& View, double Time);
 
 	/** Open deck edges (nothing beyond at the same level) get an edge beam this deep under the deck and a railing on it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Terraces", meta = (Units = "cm"))
@@ -557,6 +586,12 @@ private:
 	bool BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView<TObjectPtr<UStaticMesh>> Meshes, float HeightCap, float MinHeightHere, float Footprint,
 		FRandomStream& Picks, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	bool IsExcluded(const FBox2D& WorldLot) const;
+	/** Rail runs underground in the core and under the hand-built city. */
+	bool IsUnderground(const FVector2D& Point, float Reach) const;
+	/** Deck top of the rail line on main street K running along Axis (0 = along X); <= 0 when it carries none. */
+	float RailTop(int32 Axis, int32 K) const;
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> Trains;
 
 	TMap<FIntPoint, FTile> Tiles;
 	/** Emptied components kept for reuse, by mesh: a static component's mesh can't change once registered in play. */
