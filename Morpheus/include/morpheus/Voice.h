@@ -34,6 +34,7 @@ enum class BeliefKind : uint8_t { Contract, Sighting, AboutRen, Hoarding, Memory
 struct PersonaCard {
     PersonaId id = kNone;
     std::string name, job, level, faction, factionRole;
+    std::string pronouns;             // "he/him", "she/her", "they/them": the model never guesses
     int age = 30;
     std::vector<std::string> temperament;
     std::string mood;
@@ -44,6 +45,7 @@ struct PersonaCard {
     std::vector<std::string> doesNotKnow;   // true facts this persona lacks; a line naming one is a leak
     std::string witnessOf;            // the mark this persona thinks they saw (Witness slot)
     std::string witnessWhere;         // where they think they saw them
+    std::string witnessOfPronouns;
     double bribe = 0.0;               // what they offer if cornered (Bargaining fills {bribe})
     /** Hard: a change can make an old line false, so it is dropped. Soft: tone only, rewrite when idle. */
     uint64_t hardFingerprint = 0, softFingerprint = 0;
@@ -52,6 +54,21 @@ struct PersonaCard {
 };
 
 PersonaCard BuildCard(const Simulation& sim, PersonaId id);
+
+/** Ren Vale's card. Ren is fixed (L0): authored here, never generated or changed by the simulation.
+ *  publicFacts is what anyone in Mirethe could know or see, and is the only part that goes into a crowd
+ *  persona's prompt. privateFacts is Ren's own story, kept for Ren's lines and for the writers, and never
+ *  sent with an NPC prompt, so no stranger can know it. */
+struct HeroCard {
+    std::string name = "Ren Vale";
+    std::string pronouns = "he/him";
+    std::string role;
+    std::vector<std::string> publicFacts;
+    std::vector<std::string> privateFacts;
+};
+const HeroCard& RenCard();
+/** Pronouns for a crowd persona: fixed per persona and derived from their name, so the world is unchanged. */
+std::string PronounsFor(const std::string& name);
 /** The slots this persona needs lines for right now (a mark needs Flees, a sworn avenger Ambush...). */
 std::vector<VoiceSlot> SlotsFor(const Simulation& sim, PersonaId id);
 /** Who most needs lines, highest priority first (VOICE.md 6.3), ignoring presence. */

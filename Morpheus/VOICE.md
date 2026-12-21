@@ -331,6 +331,22 @@ Tests to add with the build:
 | V4 | Ever allow a network model? | never / opt-in |
 | V5 | First model family to evaluate | must pass the licence check first |
 
+## 13a. Ren's card and pronouns
+
+**Ren Vale is he/him.** This is Isaac's decision of 2026-12-21. `knowledge/L0.md` and the GDD still say "their"; Isaac's own files are to be updated to match.
+
+Ren has a fixed card, `RenCard()` in `Voice.h`. Ren is fixed (L0), so the card is authored, and the simulation never generates or changes it. It has two parts:
+
+- **Public facts** are what anyone in Mirethe could know: a Ledger bounty hunter climbing the city. These go into every prompt where the character recognises Ren.
+- **Private facts** are his story from L0: raised a thief in the Quiet Hand, sold to the Ledger by his father Teodor, working off the bond to win a ship. They are kept for Ren's own lines and for the writers. **They are never sent with a crowd character's prompt,** and a test enforces this.
+
+In the `spots_ren` slot the character doesn't know Ren, so the prompt describes only "a man (he/him) this character does not know" and never gives his name.
+
+Every crowd character also gets fixed pronouns, so the model never guesses:
+- They are derived from the character's name, so the world's state and its state hash are unchanged.
+- The split is 45% he, 45% she and 10% they.
+- Witness prompts give the mark's pronouns too.
+
 ## 14. First text test: Qwen3-1.7B (2026-12-21)
 
 Model: Qwen3-1.7B, official GGUF, Q8_0 (1.8 GB, Apache-2.0), on llama.cpp. Hardware: a 4-core cloud CPU, no GPU, so treat the speed as the floor. World: seed 11, 60 days, Ren closing a contract every two days; the 12 personas with the highest priority; 48 bark slots.

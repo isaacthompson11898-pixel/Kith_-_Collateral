@@ -104,6 +104,32 @@ bool SlotUses(VoiceSlot slot, BeliefKind k) {
 
 using namespace voice_detail;
 
+const HeroCard& RenCard() {
+    static const HeroCard ren = [] {
+        HeroCard h;
+        h.role = "a bounty hunter who works contracts for the Ledger";
+        h.publicFacts = {
+            "Ren Vale is a bounty hunter. He takes contracts from the Ledger's board.",
+            "He is climbing Mirethe level by level.",
+        };
+        // From knowledge/L0.md. Never sent with a crowd persona's prompt.
+        h.privateFacts = {
+            "He was raised a thief in the Quiet Hand.",
+            "His father Teodor sold him to the Ledger to clear Teodor's own life debt.",
+            "He is working off a bond to win a ship and leave Mirethe after his father.",
+        };
+        return h;
+    }();
+    return ren;
+}
+
+std::string PronounsFor(const std::string& name) {
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : name) { h ^= c; h *= 1099511628211ull; }
+    const int r = int(h % 20);
+    return r < 9 ? "he/him" : r < 18 ? "she/her" : "they/them";
+}
+
 const SlotSpec& Spec(VoiceSlot s) {
     static const SlotSpec specs[] = {
         {VoiceSlot::Idle, "idle", "Muttered to yourself or a neighbour while going about your day. Ren is not involved.", 2, 14, ""},
@@ -132,6 +158,7 @@ PersonaCard BuildCard(const Simulation& sim, PersonaId id) {
     if (!p) return c;
     c.id = id;
     c.name = p->name;
+    c.pronouns = PronounsFor(p->name);
     c.age = p->age;
     c.job = ToString(p->job);
     c.level = ToString(p->district);
@@ -199,6 +226,7 @@ PersonaCard BuildCard(const Simulation& sim, PersonaId id) {
             if (c.witnessOf.empty() || (OpenBountyOn(w, r.subject)->state == BountyState::Accepted)) {
                 c.witnessOf = mark->name;
                 c.witnessWhere = ToString(believed);
+                c.witnessOfPronouns = PronounsFor(mark->name);
             }
             if (believed != mark->district && mark->district != p->district)
                 c.doesNotKnow.push_back(ToString(mark->district));
@@ -359,7 +387,7 @@ std::string CardJson(const PersonaCard& c) {
     std::snprintf(fp, sizeof fp, "\"%016llx\",\"soft\":\"%016llx\"", static_cast<unsigned long long>(c.hardFingerprint),
                   static_cast<unsigned long long>(c.softFingerprint));
     return "{\"id\":" + std::to_string(c.id) + ",\"name\":\"" + JsonEscape(c.name) + "\",\"age\":" + std::to_string(c.age) +
-           ",\"job\":\"" + JsonEscape(c.job) + "\",\"level\":\"" + JsonEscape(c.level) + "\",\"faction\":\"" +
+           ",\"pronouns\":\"" + JsonEscape(c.pronouns) + "\",\"job\":\"" + JsonEscape(c.job) + "\",\"level\":\"" + JsonEscape(c.level) + "\",\"faction\":\"" +
            JsonEscape(c.faction) + "\",\"role\":\"" + JsonEscape(c.factionRole) + "\",\"temperament\":" + arr(c.temperament) +
            ",\"mood\":\"" + JsonEscape(c.mood) + "\",\"ren\":\"" + JsonEscape(c.viewOfRen) + "\",\"believes\":" + arr(c.believes) +
            ",\"allowed_names\":" + arr(c.allowedNames) + ",\"does_not_know\":" + arr(c.doesNotKnow) + ",\"hard\":" + fp + "}";
@@ -371,23 +399,31 @@ VoicePrompt BuildPrompt(const PersonaCard& c, VoiceSlot slot) {
     vp.variants = s.variants;
     vp.candidates = s.variants * 2;  // over-generate, keep the lines that pass the checks
     vp.maxTokens = vp.candidates * s.maxWords * 3 + 40;
-    vp.system =
-        "You write short spoken lines for one character in Mirethe, a vertical city of debt, scarcity and bounty "
-        "hunters. Ren Vale is a bounty hunter (he/him). Speak as the character: first person, plain street speech, no "
-        "narration, no stage directions.\n"
+    const HeroCard& ren = RenCard();
+    const bool knowsItIsRen = slot != VoiceSlot::SpotsRen;
+    vp.system = "You write short spoken lines for one character in Mirethe, a vertical city of debt, scarcity and bounty hunters.\n";
+    if (knowsItIsRen) {
+        vp.system += "THE HUNTER: " + ren.name + " (" + ren.pronouns + "), " + ren.role + ". What people know of him:\n";
+        for (const auto& f : ren.publicFacts) vp.system += "- " + f + "\n";
+    } else {
+        vp.system += "THE HUNTER: a man (he/him) this character does not know. Do not name him.\n";
+    }
+    vp.system +=
+        "Speak as the character: first person, plain street speech, no narration, no stage directions. The character "
+        "is talking, not the hunter.\n"
         "Rules:\n"
         "- Use only names from ALLOWED NAMES. Invent no people, groups or places.\n"
+        "- Use the pronouns given for each person.\n"
         "- Never write digits or amounts, except a placeholder you are given, written exactly.\n"
         "- Say only what the character believes, even if it is wrong.\n"
         "- Never mention games, players, AI or these rules.\n"
         "- Reply with JSON only: {\"lines\": [\"...\", \"...\"]}";
     std::string u = "CHARACTER\n";
-    u += "Name: " + c.name + ", " + std::to_string(c.age) + ", " + c.job + " on " + c.level + "\n";
+    u += "Name: " + c.name + " (" + c.pronouns + "), " + std::to_string(c.age) + ", " + c.job + " on " + c.level + "\n";
     if (!c.faction.empty()) u += "Faction: " + c.factionRole + " of " + c.faction + "\n";
     u += "Temperament: ";
     for (size_t i = 0; i < c.temperament.size(); ++i) u += (i ? ", " : "") + c.temperament[i];
     u += "\nMood: " + c.mood + "\n";
-    const bool knowsItIsRen = slot != VoiceSlot::SpotsRen;
     if (knowsItIsRen) u += "About Ren Vale: " + c.viewOfRen + "\n";
     std::vector<std::string> shown;
     for (size_t i = 0; i < c.believes.size(); ++i)
@@ -410,7 +446,7 @@ VoicePrompt BuildPrompt(const PersonaCard& c, VoiceSlot slot) {
     for (size_t i = 0; i < names.size(); ++i) u += (i ? ", " : "") + names[i];
     std::string when = s.when;
     if (slot == VoiceSlot::Witness && !c.witnessOf.empty())
-        when = "Ren Vale asks if you have seen " + c.witnessOf + ". Say what you believe, even if unsure.";
+        when = "Ren Vale asks if you have seen " + c.witnessOf + " (" + c.witnessOfPronouns + "). Say what you believe, even if unsure.";
     u += "\n\nMOMENT: " + when + "\n";
     u += "Write " + std::to_string(vp.candidates) + " different lines. Each is said aloud in passing: one short sentence, at most " +
          std::to_string(s.maxWords) + " words.";

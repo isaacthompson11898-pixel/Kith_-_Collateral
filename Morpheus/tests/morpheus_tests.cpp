@@ -631,6 +631,32 @@ TEST(Voice_ParseLinesReadsModelReplies) {
     CHECK(!ok);
 }
 
+TEST(Voice_RenIsAFixedCardAndHisStoryStaysPrivate) {
+    const HeroCard& ren = RenCard();
+    CHECK(ren.name == "Ren Vale");
+    CHECK(ren.pronouns == "he/him");
+    CHECK(!ren.publicFacts.empty() && !ren.privateFacts.empty());
+    Simulation sim(11);
+    sim.AdvanceDays(30);
+    int prompts = 0;
+    for (PersonaId id : VoicePriority(sim, 30)) {
+        const PersonaCard card = BuildCard(sim, id);
+        CHECK(card.pronouns == "he/him" || card.pronouns == "she/her" || card.pronouns == "they/them");
+        CHECK(card.pronouns == PronounsFor(card.name));  // fixed per persona
+        for (VoiceSlot s : SlotsFor(sim, id)) {
+            const VoicePrompt p = BuildPrompt(card, s);
+            const std::string all = p.system + p.user;
+            ++prompts;
+            for (const auto& secret : ren.privateFacts) CHECK(all.find(secret) == std::string::npos);
+            CHECK(all.find("Teodor") == std::string::npos);
+            if (s == VoiceSlot::SpotsRen) CHECK(all.find("Ren") == std::string::npos);  // a stranger to them
+            else CHECK(all.find("Ren Vale (he/him)") != std::string::npos);
+            CHECK(p.user.find(card.name + " (" + card.pronouns + ")") != std::string::npos);
+        }
+    }
+    CHECK(prompts > 0);
+}
+
 TEST(Performance_AYearIsCheap) {
     const auto start = std::chrono::steady_clock::now();
     Simulation sim(91);
