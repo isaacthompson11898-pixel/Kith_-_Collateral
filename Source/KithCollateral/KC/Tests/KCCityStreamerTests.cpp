@@ -1277,12 +1277,31 @@ bool FKCStreamerAirTrafficTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("streams move at their speed along their heading"), Checked > 10 && Moved == Checked);
 
-	// Pads: down over 12 s, parked 30 s, up over 12 s, then empty.
-	TestEqual(TEXT("arrives from the approach height"), AKCCityStreamer::PadCarHeight(0.0, 0.f, 70.f, 12000.f), 12000.f, 1.f);
-	TestEqual(TEXT("parked"), AKCCityStreamer::PadCarHeight(20.0, 0.f, 70.f, 12000.f), 0.f, 0.01f);
-	TestEqual(TEXT("leaves to the approach height"), AKCCityStreamer::PadCarHeight(53.999, 0.f, 70.f, 12000.f), 12000.f, 5.f);
-	TestTrue(TEXT("then the pad is empty"), AKCCityStreamer::PadCarHeight(60.0, 0.f, 70.f, 12000.f) < 0.f);
-	TestEqual(TEXT("phase shifts the cycle"), AKCCityStreamer::PadCarHeight(0.0, 20.f, 70.f, 12000.f), 0.f, 0.01f);
+	// Pads: in from the lane (8 s), down (12 s), parked (30 s), up (12 s), out to the lane (8 s), then empty.
+	const FVector Pad(1000.f, 2000.f, 3000.f), In(1000.f, -18000.f, 9000.f), Out(1000.f, 22000.f, 9000.f);
+	FVector At;
+	float Yaw;
+	TestTrue(TEXT("starts in the lane, upstream"), AKCCityStreamer::PadCarPose(0.0, 0.f, 90.f, Pad, In, Out, At, Yaw) && At.Equals(In, 1.f));
+	TestTrue(TEXT("over the pad at lane height after 8 s"), AKCCityStreamer::PadCarPose(8.0, 0.f, 90.f, Pad, In, Out, At, Yaw) && At.Equals(FVector(Pad.X, Pad.Y, In.Z), 1.f));
+	TestTrue(TEXT("parked on the pad"), AKCCityStreamer::PadCarPose(35.0, 0.f, 90.f, Pad, In, Out, At, Yaw) && At.Equals(Pad, 1.f));
+	TestTrue(TEXT("back in the lane, downstream"), AKCCityStreamer::PadCarPose(69.999, 0.f, 90.f, Pad, In, Out, At, Yaw) && At.Equals(Out, 5.f));
+	TestFalse(TEXT("then the pad is empty"), AKCCityStreamer::PadCarPose(80.0, 0.f, 90.f, Pad, In, Out, At, Yaw));
+	TestTrue(TEXT("phase shifts the cycle"), AKCCityStreamer::PadCarPose(0.0, 35.f, 90.f, Pad, In, Out, At, Yaw) && At.Equals(Pad, 1.f));
+	// No jumps: at 30 fps a car never moves more than a few metres a frame.
+	FVector Last;
+	float LastYaw;
+	AKCCityStreamer::PadCarPose(0.0, 0.f, 90.f, Pad, In, Out, Last, LastYaw);
+	float Worst = 0.f;
+	for (double T = 1.0 / 30.0; T < 70.0; T += 1.0 / 30.0)
+	{
+		if (AKCCityStreamer::PadCarPose(T, 0.f, 90.f, Pad, In, Out, At, Yaw))
+		{
+			Worst = FMath::Max(Worst, float(FVector::Dist(At, Last)));
+			Last = At;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("largest pad-car step per frame %.0f cm"), Worst));
+	TestTrue(TEXT("pad cars move smoothly"), Worst < 300.f);
 	return true;
 }
 

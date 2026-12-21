@@ -642,12 +642,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic", meta = (Units = "cm"))
 	float PadTrafficRadius = 100000.f;
 
-	/** One pad cycle: descend, park, climb out, then the pad stands empty for the rest. */
+	/** One pad cycle: in from the lane, down, parked, up, back out to the lane (70 s), then the pad stands empty for the rest. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic", meta = (Units = "s"))
-	float PadCycle = 70.f;
+	float PadCycle = 90.f;
 
+	/** How far up the lane a pad car leaves it, and down it the car rejoins. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic", meta = (Units = "cm"))
-	float PadApproachHeight = 12000.f;
+	float PadLaneReach = 20000.f;
 
 	/** One car in the sky: where it is, which way its nose points, which of SkyCars it is. */
 	struct FSkyCar
@@ -662,9 +663,10 @@ public:
 	static void SkyLaneCars(const FVector2D& View, float Radius, float Spacing, TConstArrayView<float> Heights, float LaneOffset,
 		float CarSpacing, float Speed, double Time, int32 MeshCount, TArray<FSkyCar>& Out);
 
-	/** Height of a pad's car over the pad at Time (its cycle shifted by Phase seconds), or a negative value when the pad
-	 *  is empty: easing down over 12 s, parked 30 s, easing up 12 s. Pure so it can be tested. */
-	static float PadCarHeight(double Time, float Phase, float Cycle, float Approach);
+	/** Where a pad's car is at Time (its cycle shifted by Phase seconds); false while the pad is empty. The car leaves the
+	 *  lane at LaneIn, flies to above the pad at the lane's height (8 s), eases down onto Pad (12 s), parks (30 s), eases
+	 *  up (12 s) and flies out to LaneOut (8 s). Yaw follows the way it flies; parked, it keeps its landing heading. Pure so it can be tested. */
+	static bool PadCarPose(double Time, float Phase, float Cycle, const FVector& Pad, const FVector& LaneIn, const FVector& LaneOut, FVector& OutLocation, float& OutYaw);
 
 	/** Places the air traffic near View at Time. */
 	void UpdateSkyTraffic(const FVector& View, double Time);

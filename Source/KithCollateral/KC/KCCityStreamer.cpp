@@ -437,24 +437,44 @@ void AKCCityStreamer::SkyLaneCars(const FVector2D& View, float Radius, float Spa
 	}
 }
 
-float AKCCityStreamer::PadCarHeight(double Time, float Phase, float Cycle, float Approach)
+bool AKCCityStreamer::PadCarPose(double Time, float Phase, float Cycle, const FVector& Pad, const FVector& LaneIn, const FVector& LaneOut, FVector& OutLocation, float& OutYaw)
 {
-	constexpr float Move = 12.f, Park = 30.f;
-	const float T = float(FMath::Fmod(Time + Phase, double(FMath::Max(Cycle, 2.f * Move + Park))));
-	auto Ease = [](float A) { return 0.5f - 0.5f * FMath::Cos(A * UE_PI); };
-	if (T < Move)
+	constexpr float Cross = 8.f, Drop = 12.f, Park = 30.f;
+	const float T = float(FMath::Fmod(Time + Phase, double(FMath::Max(Cycle, 2.f * (Cross + Drop) + Park))));
+	auto Ease = [](float A) { return 0.5f - 0.5f * FMath::Cos(FMath::Clamp(A, 0.f, 1.f) * UE_PI); };
+	const FVector AboveIn(Pad.X, Pad.Y, LaneIn.Z), AboveOut(Pad.X, Pad.Y, LaneOut.Z);
+	const float LandingYaw = FVector2D(AboveIn - LaneIn).GetSafeNormal().IsNearlyZero() ? 0.f : FMath::RadiansToDegrees(FMath::Atan2(AboveIn.Y - LaneIn.Y, AboveIn.X - LaneIn.X));
+	const float LeavingYaw = FMath::RadiansToDegrees(FMath::Atan2(LaneOut.Y - AboveOut.Y, LaneOut.X - AboveOut.X));
+	if (T < Cross)
 	{
-		return Approach * (1.f - Ease(T / Move));	// coming down
+		OutLocation = FMath::Lerp(LaneIn, AboveIn, Ease(T / Cross));	// out of the lane, over to the pad
+		OutYaw = LandingYaw;
 	}
-	if (T < Move + Park)
+	else if (T < Cross + Drop)
 	{
-		return 0.f;
+		OutLocation = FMath::Lerp(AboveIn, Pad, Ease((T - Cross) / Drop));	// down onto it
+		OutYaw = LandingYaw;
 	}
-	if (T < 2.f * Move + Park)
+	else if (T < Cross + Drop + Park)
 	{
-		return Approach * Ease((T - Move - Park) / Move);	// climbing out
+		OutLocation = Pad;
+		OutYaw = LandingYaw;
 	}
-	return -1.f;
+	else if (T < Cross + 2.f * Drop + Park)
+	{
+		OutLocation = FMath::Lerp(Pad, AboveOut, Ease((T - Cross - Drop - Park) / Drop));	// straight up
+		OutYaw = FMath::Lerp(LandingYaw, LandingYaw + FMath::FindDeltaAngleDegrees(LandingYaw, LeavingYaw), Ease((T - Cross - Drop - Park) / Drop));	// turning to leave
+	}
+	else if (T < 2.f * (Cross + Drop) + Park)
+	{
+		OutLocation = FMath::Lerp(AboveOut, LaneOut, Ease((T - Cross - 2.f * Drop - Park) / Cross));	// back out into the lane
+		OutYaw = LeavingYaw;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
 }
 
 void AKCCityStreamer::UpdateSkyTraffic(const FVector& View, double Time)
@@ -488,11 +508,38 @@ void AKCCityStreamer::UpdateSkyTraffic(const FVector& View, double Time)
 				continue;
 			}
 			const uint32 Seed = GetTypeHash(FIntVector(FMath::RoundToInt(Pad.X), FMath::RoundToInt(Pad.Y), FMath::RoundToInt(Pad.Z)));
-			const float Over = PadCarHeight(Time, (Seed % 1000u) / 1000.f * PadCycle, PadCycle, PadApproachHeight);
-			if (Over >= 0.f)
+			// The lane it uses: the nearest main street, the lane on the pad's side, at the lowest lane height 30 m
+			// clear of the pad (the highest if none is).
+			const float S = Zoning.MainStreetSpacing;
+			if (S <= 0.f || SkySignHeights.IsEmpty())
 			{
-				// On the deck (60 cm up), nose any of four ways.
-				Cars.Add({ Pad + FVector(0.f, 0.f, 60.f + Over), float((Seed / 1000u) % 4u) * 90.f, int32(Seed % uint32(SkyCars.Num())) });
+				continue;
+			}
+			const double OffX = Pad.X - FMath::RoundToDouble(Pad.X / S) * S, OffY = Pad.Y - FMath::RoundToDouble(Pad.Y / S) * S;
+			const int32 Across = FMath::Abs(OffX) < FMath::Abs(OffY) ? 0 : 1;	// the street lies across this axis
+			const int32 Along = 1 - Across;
+			const float Side = (Across == 0 ? OffX : OffY) >= 0.0 ? 1.f : -1.f;
+			// Right-hand: a lane on the + side of a street along X runs +X; along Y, the + side runs -Y.
+			const float Dir = Along == 0 ? Side : -Side;
+			float LaneZ = SkySignHeights.Last();
+			for (const float H : SkySignHeights)
+			{
+				if (GroundZ + H >= Pad.Z + 3000.f)
+				{
+					LaneZ = H;
+					break;
+				}
+			}
+			FVector LaneIn, LaneOut;
+			LaneIn[Across] = LaneOut[Across] = FMath::RoundToDouble(Pad[Across] / S) * S + Side * SkywayLaneOffset;
+			LaneIn[Along] = Pad[Along] - Dir * PadLaneReach;
+			LaneOut[Along] = Pad[Along] + Dir * PadLaneReach;
+			LaneIn.Z = LaneOut.Z = FMath::Max(GroundZ + LaneZ, Pad.Z + 3000.f);
+			FVector At;
+			float Yaw;
+			if (PadCarPose(Time, (Seed % 1000u) / 1000.f * PadCycle, PadCycle, Pad + FVector(0.f, 0.f, 60.f), LaneIn, LaneOut, At, Yaw))
+			{
+				Cars.Add({ At, Yaw, int32(Seed % uint32(SkyCars.Num())) });	// on the deck, 60 cm up
 			}
 		}
 	}
