@@ -9,6 +9,7 @@ class AExponentialHeightFog;
 class ASkyLight;
 class UDirectionalLightComponent;
 class UPostProcessComponent;
+class UMaterialParameterCollection;
 
 /**
  * Day-night cycle for the city: turns the level's sun through the day, brings a moon up opposite it, thickens the
@@ -69,6 +70,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Exposure")
 	float MaxExposureEV100 = 15.f;
+
+	/** Gets "Night" (0 day .. 1 night): the building material lights its windows with it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Scene")
+	TObjectPtr<UMaterialParameterCollection> CityParameters;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Scene")
 	TObjectPtr<ADirectionalLight> Sun;

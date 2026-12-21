@@ -8,6 +8,8 @@
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/SkyLight.h"
 #include "EngineUtils.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
 
 AKCDayNight::AKCDayNight()
 {
@@ -130,6 +132,10 @@ void AKCDayNight::Apply()
 	if (Sky)
 	{
 		Sky->GetLightComponent()->SetIntensity(FMath::Lerp(SkyIntensityNight, 1.f, Day));
+	}
+	if (CityParameters)
+	{
+		UKismetMaterialLibrary::SetScalarParameterValue(this, CityParameters, TEXT("Night"), 1.f - Day);
 	}
 	FPostProcessSettings& Settings = Exposure->Settings;
 	Settings.bOverride_AutoExposureMinBrightness = Settings.bOverride_AutoExposureMaxBrightness = true;

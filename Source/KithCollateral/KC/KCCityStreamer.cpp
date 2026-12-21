@@ -294,6 +294,63 @@ void AKCCityStreamer::UpdateTrains(const FVector& View, double Time)
 	}
 }
 
+void AKCCityStreamer::BuildSkySigns(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	const float S = Zoning.MainStreetSpacing;
+	if (SkySigns.IsEmpty() || SkySignHeights.IsEmpty() || S <= 0.f || SkySignSpacing <= 0.f)
+	{
+		return;
+	}
+	const FVector2D Min = FVector2D(Tile) * TileSize;
+	const int32 Count = FMath::Max(1, FMath::RoundToInt(TileSize / SkySignSpacing));
+	// Main streets are open to the sky, so boards hung in them never meet a building; they keep to the edges, clear of the rail.
+	const float EdgeOffset = FMath::Max(0.f, Zoning.MainStreetWidth * 0.5f - 600.f);
+	for (int32 Axis = 0; Axis < 2; ++Axis)
+	{
+		const int32 Other = 1 - Axis;
+		for (int32 K = FMath::CeilToInt(Min[Other] / S); K * S < Min[Other] + TileSize; ++K)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				FVector2D At;
+				At[Axis] = Min[Axis] + (I + 0.5f) * TileSize / Count;
+				At[Other] = K * S;
+				if (IsExcluded(FBox2D(At - FVector2D(1000.f), At + FVector2D(1000.f))))
+				{
+					continue;	// not over the hand-built city
+				}
+				for (int32 J = 0; J < SkySignHeights.Num(); ++J)
+				{
+					FRandomStream Pick(HashCombine(HashCombine(GetTypeHash(K), GetTypeHash(I + J * 131)), WorldSeed + Axis * 7919 + Tile.X * 31 + Tile.Y));
+					const FKCCityAttachment& Spec = SkySigns[Pick.RandRange(0, SkySigns.Num() - 1)];
+					if (!Spec.Mesh)
+					{
+						continue;
+					}
+					FVector2D Here = At;
+					Here[Other] += ((I + J + K) % 2 ? 1.f : -1.f) * EdgeOffset;
+					// Two-sided: one board faces traffic each way along the street.
+					for (const float Dir : { 1.f, -1.f })
+					{
+						FVector Normal = FVector::ZeroVector;
+						Normal[Axis] = Dir;
+						const FQuat Rot = Normal.Rotation().Quaternion() * FQuat(FVector::UpVector, FMath::DegreesToRadians(Spec.Yaw));
+						const FVector Center(Here, GroundZ + SkySignHeights[J]);
+						UHierarchicalInstancedStaticMeshComponent*& Part = ByMesh.FindOrAdd(Spec.Mesh);
+						if (!Part)
+						{
+							Part = TakeComponent(Spec.Mesh);
+							Into.Parts.Add(Part);
+						}
+						// Native size (hologram planes have no thickness to scale); backs 10 cm apart.
+						Part->AddInstance(FTransform(Rot, Center + Normal * 5.f - Rot.RotateVector(Spec.Mesh->GetBoundingBox().GetCenter())), /*bWorldSpace=*/true);
+					}
+				}
+			}
+		}
+	}
+}
+
 void AKCCityStreamer::UpdateLampLights(const FVector& View)
 {
 	TSet<const UStaticMesh*> LampMeshes;
@@ -333,10 +390,13 @@ void AKCCityStreamer::UpdateLampLights(const FVector& View)
 		Light->SetMobility(EComponentMobility::Movable);
 		Light->SetIntensityUnits(ELightUnits::Lumens);
 		Light->SetCastShadows(false);
-		Light->SetAttenuationRadius(2500.f);
-		Light->SetOuterConeAngle(65.f);
-		Light->SetInnerConeAngle(30.f);
-		Light->SetVolumetricScatteringIntensity(3.f);	// glows through the night fog
+		// Diffuse: a wide cone fading from the middle, from a large soft source, with a gentle glow in the fog.
+		Light->SetAttenuationRadius(3000.f);
+		Light->SetOuterConeAngle(80.f);
+		Light->SetInnerConeAngle(0.f);
+		Light->SetSourceRadius(40.f);
+		Light->SetSoftSourceRadius(80.f);
+		Light->SetVolumetricScatteringIntensity(1.f);
 		Light->RegisterComponent();
 		LampLights.Add(Light);
 	}
@@ -853,8 +913,8 @@ bool AKCCityStreamer::BuildPlot(const FBox2D& Plot, float BaseZ, TConstArrayView
 void AKCCityStreamer::DressFaces(TConstArrayView<FBox> Solids, const FKCDistrictProfile& Rules,
 	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
 {
-	constexpr int32 MaxSigns = 10;
-	constexpr float SignStep = 700.f, BladeDepth = 260.f, FlatDepth = 180.f;
+	constexpr int32 MaxSigns = 36;
+	constexpr float SignStep = 550.f, BladeDepth = 260.f, FlatDepth = 180.f;
 	if (Solids.IsEmpty())
 	{
 		return;
@@ -949,7 +1009,7 @@ void AKCCityStreamer::DressFaces(TConstArrayView<FBox> Solids, const FKCDistrict
 				continue;
 			}
 			const float FaceWidth = Solids[Own].GetSize()[1 - Side / 2];
-			for (int32 K = 0; K < 3 && Signs < MaxSigns; ++K)
+			for (int32 K = 0; K < 6 && Signs < MaxSigns; ++K)
 			{
 				const FKCCityAttachment& Spec = Rules.Signs[Picks.RandRange(0, Rules.Signs.Num() - 1)];
 				const float Bottom = Level + 450.f + K * SignStep;
@@ -1734,6 +1794,7 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile, bool bDetailed)
 	}
 
 	BuildTransit(Tile, ByMesh, Loaded);
+	BuildSkySigns(Tile, ByMesh, Loaded);
 }
 
 void AKCCityStreamer::UnloadTile(const FIntPoint& Tile)

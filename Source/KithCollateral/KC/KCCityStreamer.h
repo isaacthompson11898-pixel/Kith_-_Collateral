@@ -580,6 +580,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Detail|Lamps")
 	FLinearColor LampLightColor = FLinearColor(1.f, 0.78f, 0.55f);
 
+	/** Signs for air traffic: boards (holograms) hung over every main street at each of SkySignHeights, every
+	 *  SkySignSpacing along it, on alternate edges, two-sided to face traffic both ways. Front along +X (Yaw turns it). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Sky Signs")
+	TArray<FKCCityAttachment> SkySigns;
+
+	/** Heights above the ground, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Sky Signs")
+	TArray<float> SkySignHeights = { 6000.f, 10000.f, 16000.f, 25000.f };
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Sky Signs", meta = (Units = "cm"))
+	float SkySignSpacing = 20000.f;
+
 	/** Puts the lamp lights on the lamps nearest View (lamps within LampLightRadius, closest first). */
 	void UpdateLampLights(const FVector& View);
 
@@ -655,6 +667,8 @@ private:
 	};
 
 	void LoadTile(const FIntPoint& Tile, bool bDetailed);
+	/** The tile's share of the air-traffic signs over the main streets (lines on its -X and -Y edges). */
+	void BuildSkySigns(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	/** The tile's share of the rail network: the lines on its -X and -Y edges and the station at its min corner. */
 	void BuildTransit(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	void UnloadTile(const FIntPoint& Tile);

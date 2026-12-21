@@ -1049,4 +1049,58 @@ bool FKCStreamerDoorsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerSkySignsTest, "KithCollateral.Streamer.SkySigns",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerSkySignsTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
+	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
+	Streamer->LoadRadius = 250000.f;
+	FKCCityAttachment Board;
+	Board.Mesh = Sphere;
+	Streamer->SkySigns = { Board };
+	World->BeginPlay();
+	Streamer->UpdateAround(FVector(50000.f, 50000.f, 0.f), 0.f, 0);
+
+	const float S = Streamer->Zoning.MainStreetSpacing, Half = Streamer->Zoning.MainStreetWidth * 0.5f;
+	int32 Boards = 0, OutOfStreet = 0, WrongHeight = 0;
+	TMap<FIntVector, int32> Sides;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		for (int32 i = 0; Part && Part->GetStaticMesh() == Sphere && i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			const FVector C = Xf.GetLocation() + Xf.GetRotation().RotateVector(Sphere->GetBoundingBox().GetCenter());
+			++Boards;
+			// Hung over a main street, never over a building lot: within the corridor across one axis.
+			const float OffX = FMath::Abs(C.X - FMath::RoundToFloat(C.X / S) * S), OffY = FMath::Abs(C.Y - FMath::RoundToFloat(C.Y / S) * S);
+			OutOfStreet += FMath::Min(OffX, OffY) > Half;
+			WrongHeight += !Streamer->SkySignHeights.ContainsByPredicate([&](float H) { return FMath::IsNearlyEqual(C.Z, Streamer->GroundZ + H, 1.f); });
+			++Sides.FindOrAdd(FIntVector(FMath::RoundToInt(C.X / 1000.f), FMath::RoundToInt(C.Y / 1000.f), FMath::RoundToInt(C.Z)));	// a pair sits 10 cm apart
+		}
+	}
+	int32 OneSided = 0;
+	for (const TPair<FIntVector, int32>& Pair : Sides)
+	{
+		OneSided += Pair.Value != 2;
+	}
+	AddInfo(FString::Printf(TEXT("sky boards %d (out of street %d, wrong height %d, one-sided %d)"), Boards, OutOfStreet, WrongHeight, OneSided));
+	TestTrue(TEXT("boards hang over the main streets"), Boards > 50);
+	TestEqual(TEXT("every board is inside a main-street corridor"), OutOfStreet, 0);
+	TestEqual(TEXT("every board is at an air-traffic height"), WrongHeight, 0);
+	TestEqual(TEXT("boards face traffic both ways"), OneSided, 0);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif
