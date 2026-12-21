@@ -144,10 +144,27 @@ namespace morpheus {
     X(int, director_offers_per_shift, 3, "Most new board entries the director surfaces per shift")              \
     X(double, director_thread_boost, 0.6, "Score bonus for continuing a storyline already on the board")         \
     X(double, director_tension_decay, 0.85, "Tension kept each shift")                                          \
-    /* Emergent stories (VOICE.md section 0): how many NPCs a level can give a story part to at once. Every    \
-       part costs generated lines and sim attention, so these set the engine's load. Raise for more stories. */ \
-    X(int, story_arcs_per_level, 2, "Contracts per level (the mark's) that run as full branching stories; the rest stay plain board entries") \
-    X(int, story_cast_per_level, 10, "NPCs per level who can hold a part in an emergent story at once: mark, requester, witnesses, kin, locals") \
+    /* Wards (STREAMING.md section 2). The grid itself comes from the editor's building data;             \
+       ward_sim_* only shape the stand-in grid Morpheus builds when it runs without the game. */             \
+    X(double, ward_ring_width_m, 2000.0, "Width of each ward ring around the level's centre; wider means fewer wards") \
+    X(double, ward_outskirts_frac, 0.25, "A ring segment is outskirts below this share of the level's median buildings per segment") \
+    X(int, populated_wards_per_level, 6, "Wards per level with residents and stories; the rest are crowd only (4-8 until testing)") \
+    X(int, ward_sim_rings, 3, "Stand-in grid: rings per level, counting the core, when no building data is loaded") \
+    X(int, ward_sim_buildings, 900, "Stand-in grid: buildings per level, densest at the centre")              \
+    X(double, ward_wealth_band_step, 0.25, "Starting credits of a promoted resident: extra share per band above lower city") \
+    X(double, ward_wealth_ring_step, 0.15, "Starting credits of a promoted resident: share lost per ring out from the core") \
+    /* Residents and promotion (STREAMING.md section 4) */                                                   \
+    X(int, residents_per_ward, 20, "Real people a populated ward holds before promoted residents start fading back") \
+    X(int, promotions_per_ward_shift, 1, "Crowd members one ward can promote per shift")                        \
+    X(int, promotions_pool, 12, "City-wide promotions available; refilled daily")                              \
+    X(int, promotions_pool_refill, 4, "Promotions added back to the pool each day, up to promotions_pool")     \
+    X(int, resident_forget_days, 10, "Days without Ren before an untroubled promoted resident can fade")       \
+    X(double, crowd_incident_unrest, 0.01, "Unrest added to a level when Ren hurts someone in the crowd")      \
+    /* Story slots (STREAMING.md section 5): how many contracts run as full branching stories. Every part     \
+       costs generated lines and sim attention, so these set the engine's load. Raise for more stories. */     \
+    X(int, story_active_max, 1, "Contracts running as full stories at once: 1 low, 2 mid, 3 high tier")       \
+    X(int, story_cast_max, 12, "NPCs holding a part across all active stories (the marks always do)")          \
+    X(int, gossip_from_skeletons, 1, "1: simmering stories surface as gossip in nearby barks")               \
     X(int, story_witnesses_max, 3, "Most witnesses one story asks")                                             \
     X(int, crowd_voices_per_level, 4, "NPCs per level outside any story who get generated barks")
 

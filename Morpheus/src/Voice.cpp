@@ -103,7 +103,7 @@ using namespace voice_detail;
 // ---------------------------------------------------------------------------------------------
 
 std::string PlacePhrase(District d) {
-    // The bare name: the model writes the preposition ("on {where}", "down in {where}").
+    // The bare name, for when no ward is known: the model writes the preposition ("at {where}").
     switch (d) {
     case District::Foundation: return "Foundation";
     case District::Undertrack: return "the Undertrack";
@@ -295,11 +295,11 @@ const std::vector<std::string>& Examples(const std::string& kind) {
                                  "I'm nobody, Vale. Keep walking."}},
         {"hook", {"{mark} took what wasn't theirs. Bring them in, hunter.", "You want work? {mark}. Find them before they're gone.",
                   "I can't sleep while {mark} walks around free."}},
-        {"witness.tells", {"{mark}? Down on {where}. Saw them myself.", "Try {where}. That's where {mark} went.",
+        {"witness.tells", {"{mark}? Over at {where}. Saw them myself.", "Try {where}. That's where {mark} went.",
                            "{where}, hunter. Not long ago."}},
-        {"witness.unsure", {"Might've been {mark}, over on {where}. Light was bad.", "I think {where}. Don't hold me to it."}},
+        {"witness.unsure", {"Might've been {mark}, over at {where}. Light was bad.", "I think {where}. Don't hold me to it."}},
         {"witness.cold", {"{mark}? Not round here. Try someone who cares.", "Never seen {mark}. Whoever sent you was wrong."}},
-        {"witness.stale", {"{mark} was on {where}, but that was days back.", "Days ago, on {where}. Could be anywhere now."}},
+        {"witness.stale", {"{mark} was at {where}, but that was days back.", "Days ago, at {where}. Could be anywhere now."}},
         {"witness.refuses", {"{mark}'s a friend. Find someone else to ask.", "I don't sell out my own. Move on, hunter."}},
         {"witness.trade", {"Bring me {good} and I'll tell you where {mark} went.", "We're short of {good}. Fix that and I'll talk."}},
         {"mark.spotted", {"Not today, hunter!", "Move! Out of my way!", "The Ledger can have my bones first!"}},
@@ -323,12 +323,13 @@ const std::vector<std::string>& Examples(const std::string& kind) {
 bool IsTemplatedKind(const std::string& kind) {
     // The second review rated these the flattest: a passer-by's mutter, a mark bolting, the requester's
     // reaction. Authored lines do them better and cost nothing. A model profile may lift this later.
-    static const std::set<std::string> kinds = {"bark.spots_ren", "mark.spotted", "requester.captured", "requester.killed",
+    static const std::set<std::string> kinds = {"bark.spots_ren", "bark.gossip", "mark.spotted", "requester.captured", "requester.killed",
                                                 "requester.released"};
     return kinds.count(kind) > 0;
 }
 
 std::vector<std::string> TemplateLines(const LineSpec& spec) {
+    if (spec.kind == "bark.gossip") return spec.facts;  // a skeleton's rumour is already the line (STREAMING.md 5.2)
     // DRAFT for Isaac. Keyed "kind/stance" first, then "kind". Same style guide as the examples.
     static const std::map<std::string, std::vector<std::string>> table = {
         {"bark.spots_ren", {"Hunter. Eyes down.", "Ledger's dog. Keep walking.", "Somebody's getting collected tonight.",
@@ -342,7 +343,7 @@ std::vector<std::string> TemplateLines(const LineSpec& spec) {
         {"requester.released", {"You let {mark} walk for money? I won't forget that.", "I paid for a hunter, not a bargain."}},
         {"witness.tells", {"Try {where}. That's where {mark} went."}},
         {"witness.unsure", {"I think {where}. Don't hold me to it."}},
-        {"witness.stale", {"{mark} was on {where}, but that was days back."}},
+        {"witness.stale", {"{mark} was at {where}, but that was days back."}},
         {"witness.cold", {"Never seen {mark} round here."}},
         {"witness.refuses", {"I don't sell out {mark}. Move on, hunter.", "Not {mark}. Ask someone else."}},
         {"witness.trade", {"Bring {good} and I'll tell you where {mark} went."}},

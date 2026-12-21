@@ -192,6 +192,8 @@ void Post(World& w, const Candidate& c) {
     r.kind = RumourKind::Sighting;
     r.subject = b.mark;
     r.where = b.district;
+    SettleWard(w, w.personas[b.mark]);
+    r.ward = w.personas[b.mark].ward;
     r.origin = b.origin;
     StartRumour(w, r, PickResidents(w, b.district, 3, b.mark), 0.9f);
     ++w.directorState.threadOffers[b.thread];
@@ -306,6 +308,8 @@ void Lifecycle(World& w) {
             r.kind = RumourKind::Sighting;
             r.subject = m.id;
             r.where = m.district;
+            SettleWard(w, m);
+            r.ward = m.ward;
             r.origin = ev;
             StartRumour(w, r, PickResidents(w, from, 4, m.id), 0.8f);
         }

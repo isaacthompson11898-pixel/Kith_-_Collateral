@@ -107,8 +107,10 @@ int Emit(const Simulation& sim, const Args& a) {
     for (const auto& [d, ids] : p.cast.cast) perLevel[d] = ids.size();
     std::printf("%zu requests, %zu authored slots (%zu story arcs, crowd of %zu) -> %s\n", sent, p.jobs.size() - sent, p.arcs.size(),
                 std::min(a.crowd, CrowdVoices(sim, a.levels, p.cast).size()), a.emit.c_str());
-    for (const auto& [d, n] : perLevel)
-        std::printf("  story cast on %s: %zu of %d\n", ToString(d), n, sim.GetWorld().tuning.story_cast_per_level);
+    std::printf("  story cast: %zu of %d, in %zu active stor%s (story_active_max %d)\n", p.cast.Total(),
+                sim.GetWorld().tuning.story_cast_max, p.arcs.size(), p.arcs.size() == 1 ? "y" : "ies",
+                sim.GetWorld().tuning.story_active_max);
+    for (const auto& [d, n] : perLevel) std::printf("    on %s: %zu\n", ToString(d), n);
     return 0;
 }
 

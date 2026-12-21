@@ -4,6 +4,8 @@
 
 #include "Systems.h"
 
+#include "morpheus/Wards.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <map>
@@ -71,6 +73,31 @@ const char* RequesterStake(Theme t) {
     }
 }
 
+/** What the street says about a simmering story, by theme. Templated: the model never writes gossip. */
+std::string GossipLine(Theme t) {
+    switch (t) {
+    case Theme::Survival: return "Heard {mark} took food when the stalls ran dry.";
+    case Theme::Debt: return "Heard {mark} skipped out on the Ledger.";
+    case Theme::Greed: return "Heard {mark}'s been skimming while the rest of us go short.";
+    case Theme::Revenge: return "Heard {mark} settled a score. Somebody's paying for it now.";
+    case Theme::Loyalty: return "Heard {mark} picked a side. The wrong one, they say.";
+    case Theme::Ambition: return "Heard {mark} wants to run things. Not everyone agrees.";
+    default: return "Heard there's a Ledger price on {mark}.";
+    }
+}
+
+/** Someone Ren has dealt with: promoted out of the crowd, or met since. */
+bool KnowsRen(const World& w, PersonaId id) {
+    const Persona* p = w.P(id);
+    return p && (p->promoted || p->lastRenContactShift > -100000);
+}
+
+/** Where a lead points, as a fill-in: the ward ("the lower market in Ward 2 Northeast"), else the level. */
+std::string WherePhrase(const World& w, const Lead& lead) {
+    const Ward* wd = w.W(lead.ward);
+    return wd ? WardPhrase(*wd) : PlacePhrase(lead.where);
+}
+
 struct ArcBuilder {
     const Simulation& sim;
     const World& w;
@@ -79,15 +106,14 @@ struct ArcBuilder {
     const Persona& mark;
     StoryCast* cast = nullptr;
 
-    /** Give this NPC a part, if their level has room under story_cast_per_level (or they already hold one). */
+    /** Give this NPC a part, if the active stories have room under story_cast_max (or they already hold one). */
     bool Join(PersonaId id, bool force = false) {
         if (!cast) return true;
         const Persona* p = w.P(id);
         if (!p) return false;
         if (cast->Holds(id)) return true;
-        std::set<PersonaId>& level = cast->cast[p->district];
-        if (!force && int(level.size()) >= w.tuning.story_cast_per_level) return false;
-        level.insert(id);
+        if (!force && int(cast->Total()) >= w.tuning.story_cast_max) return false;
+        cast->cast[p->district].insert(id);
         return true;
     }
 
@@ -183,6 +209,12 @@ size_t StoryCast::Count(District d) const {
     return it == cast.end() ? 0 : it->second.size();
 }
 
+size_t StoryCast::Total() const {
+    size_t n = 0;
+    for (const auto& [d, ids] : cast) n += ids.size();
+    return n;
+}
+
 StoryArc BuildArc(const Simulation& sim, BountyId id, StoryCast* cast) {
     const World& w = sim.GetWorld();
     StoryArc arc;
@@ -221,7 +253,9 @@ StoryArc BuildArc(const Simulation& sim, BountyId id, StoryCast* cast) {
     std::vector<int> witnesses, followOns;
     std::set<PersonaId> seen = {b.mark, requester};
     std::map<int, Lead> nodeLead;  // the lead behind each witness node (and its follow-on)
-    const std::vector<Lead> leads = sim.Leads(id);
+    std::vector<Lead> leads = sim.Leads(id);
+    // People Ren already knows take the parts first (STREAMING.md 4.2): the docker he shoved is the witness.
+    std::stable_partition(leads.begin(), leads.end(), [&](const Lead& l) { return KnowsRen(w, l.witness); });
     for (const Lead& lead : leads) {
         if (int(witnesses.size()) >= w.tuning.story_witnesses_max) break;
         if (seen.count(lead.witness) || !Speakable(w, lead.witness) || !A.Join(lead.witness)) continue;
@@ -257,16 +291,16 @@ StoryArc BuildArc(const Simulation& sim, BountyId id, StoryCast* cast) {
             s.facts = {"I know where {mark} went.", home.shortage[shortGood] ? "We're short of {good} down here." : "{good} costs too much down here."};
             A.Fill(n, "{good}", ToString(Good(shortGood)), true);
         } else {
-            A.Fill(n, "{where}", PlacePhrase(lead.where), true);
+            A.Fill(n, "{where}", WherePhrase(w, lead), true);
             if (stance == "tells") {
                 s.intent = "Tell the hunter where you saw {mark}: {where}. Sound sure.";
-                s.facts = {"I saw {mark} on {where}."};
+                s.facts = {"I saw {mark} at {where}."};
             } else if (stance == "unsure") {
-                s.intent = "Tell the hunter you might have seen {mark} on {where}, but you're not sure.";
-                s.facts = {"I think I saw {mark} on {where}, but the light was bad."};
+                s.intent = "Tell the hunter you might have seen {mark} at {where}, but you're not sure.";
+                s.facts = {"I think I saw {mark} at {where}, but the light was bad."};
             } else {
-                s.intent = "Tell the hunter {mark} was on {where}, but that was days ago.";
-                s.facts = {"I saw {mark} on {where}, days back."};
+                s.intent = "Tell the hunter {mark} was at {where}, but that was days ago.";
+                s.facts = {"I saw {mark} at {where}, days back."};
             }
         }
         witnesses.push_back(n);
@@ -278,9 +312,9 @@ StoryArc BuildArc(const Simulation& sim, BountyId id, StoryCast* cast) {
             t.maxWords = 18;
             t.placeOnlyViaFill = true;
             t.intent = "The hunter brought the {good}. Keep your word: tell the hunter {mark} went to {where}.";
-            t.facts = {"I saw {mark} on {where}.", "You brought the {good}, so here it is."};
+            t.facts = {"I saw {mark} at {where}.", "You brought the {good}, so here it is."};
             A.Fill(after, "{mark}", mark.name, false);
-            A.Fill(after, "{where}", PlacePhrase(lead.where), true);
+            A.Fill(after, "{where}", WherePhrase(w, lead), true);
             A.Fill(after, "{good}", ToString(Good(shortGood)), false);
             Branch fetch;
             fetch.label = std::string("Bring ") + ToString(Good(shortGood));
@@ -397,16 +431,24 @@ StoryArc BuildArc(const Simulation& sim, BountyId id, StoryCast* cast) {
     auto trackFrom = [&](int n, int fallback) {
         const Lead& lead = nodeLead.at(n);
         Branch track;
-        track.label = "Head to " + PlacePhrase(lead.where);
+        track.label = "Head to " + WherePhrase(w, lead);
         track.activity = Activity::Track;
         track.where = lead.where;
+        track.ward = lead.ward;
         track.next = spotted;
         if (lead.wrong) {
             track.coldTrail = true;
             track.next = fallback;
+            // A local of the ward the lead names: someone Ren knows if there is one, else anyone in that ward,
+            // else anyone on that level.
             PersonaId local = kNone;
-            for (const Persona& p : w.personas)
-                if (p.district == lead.where && !seen.count(p.id) && Speakable(w, p.id) && A.Join(p.id)) { local = p.id; break; }
+            for (int pass = 0; pass < 3 && local == kNone; ++pass)
+                for (const Persona& p : w.personas) {
+                    if (p.district != lead.where || seen.count(p.id) || !Speakable(w, p.id)) continue;
+                    if (pass < 2 && lead.ward != kNone && p.ward != lead.ward) continue;
+                    if (pass == 0 && !KnowsRen(w, p.id)) continue;
+                    if (A.Join(p.id)) { local = p.id; break; }
+                }
             if (local != kNone) {
                 seen.insert(local);
                 const int cold = A.Add(Beat::Search, Role::Witness, local, "witness.cold", "cold");
@@ -487,17 +529,87 @@ std::vector<StoryArc> ArcsToVoice(const Simulation& sim, int unlockedLevels, siz
     StoryCast& cast = castOut ? *castOut : local;
     std::vector<StoryArc> out;
     for (const Bounty& b : w.bounties)
-        if (b.state == BountyState::Accepted) out.push_back(BuildArc(sim, b.id, &cast));  // the one Ren is on
+        if (b.state == BountyState::Accepted) out.push_back(BuildArc(sim, b.id, &cast));  // the one Ren is on: always
+    // The other slots (mid and high tiers): the next stories, chosen the same way skeletons are ranked.
     size_t posted = 0;
-    for (const Bounty* b : sim.Board(unlockedLevels)) {
-        if (posted >= maxPosted) break;
-        if (b->state != BountyState::Posted) continue;
-        const District level = w.personas[b->mark].district;
-        const auto arcs = cast.arcs.find(level);
-        if (arcs != cast.arcs.end() && arcs->second >= w.tuning.story_arcs_per_level) continue;
-        if (!cast.Holds(b->mark) && int(cast.Count(level)) >= w.tuning.story_cast_per_level) continue;
-        out.push_back(BuildArc(sim, b->id, &cast));
+    for (const StorySkeleton& k : Skeletons(sim, unlockedLevels)) {
+        if (int(out.size()) >= w.tuning.story_active_max || posted >= maxPosted) break;
+        if (!cast.Holds(k.mark) && int(cast.Total()) >= w.tuning.story_cast_max) break;
+        out.push_back(BuildArc(sim, k.bounty, &cast));
         ++posted;
+    }
+    return out;
+}
+
+std::vector<StorySkeleton> Skeletons(const Simulation& sim, int unlockedLevels) {
+    const World& w = sim.GetWorld();
+    std::vector<StorySkeleton> out;
+    int rank = 0;
+    for (const Bounty* b : sim.Board(unlockedLevels)) {
+        if (b->state != BountyState::Posted) continue;
+        StorySkeleton k;
+        k.bounty = b->id;
+        k.theme = ThemeOf(w, *b);
+        k.mark = b->mark;
+        k.requester = b->requesterPersona != b->mark ? b->requesterPersona : kNone;
+        const Persona& m = w.personas[b->mark];
+        k.ward = m.ward;
+        k.premise = "There is a Ledger contract on {mark} for " + (b->offence.empty() ? std::string("a crime") : b->offence) + ".";
+        k.rumour = GossipLine(k.theme);
+        // Who's in it: the requester, the mark's close people, and whoever saw the mark.
+        std::set<PersonaId> involved;
+        if (k.requester != kNone) involved.insert(k.requester);
+        for (const auto& [other, tie] : m.ties)
+            if (tie.affinity > 0.5f && w.P(other) && w.P(other)->AtLarge()) involved.insert(other);
+        for (const Lead& l : sim.Leads(b->id)) involved.insert(l.witness);
+        involved.erase(b->mark);
+        k.involved.assign(involved.begin(), involved.end());
+        for (PersonaId id : k.involved) k.knownToRen += KnowsRen(w, id);
+        k.knownToRen += KnowsRen(w, b->mark);
+        // Next-story score (STREAMING.md 5.2): people Ren knows first, then the director's own order.
+        k.score = 2.0 * k.knownToRen + 1.0 / (1.0 + rank++);
+        out.push_back(k);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const StorySkeleton& a, const StorySkeleton& b) { return a.score > b.score; });
+    return out;
+}
+
+std::vector<LineSpec> GossipBarks(const Simulation& sim, WardId ward, int unlockedLevels, size_t max) {
+    std::vector<LineSpec> out;
+    const World& w = sim.GetWorld();
+    const Ward* here = w.W(ward);
+    if (!here || !w.tuning.gossip_from_skeletons) return out;
+    // Stories simmering in this ward first, then its neighbours, then the rest of its level.
+    auto distance = [&](WardId other) {
+        if (other == ward) return 0;
+        for (WardId n : here->neighbours)
+            if (n == other) return 1;
+        const Ward* o = w.W(other);
+        return o && o->level == here->level ? 2 : 9;
+    };
+    std::vector<std::pair<int, const StorySkeleton*>> near;
+    const std::vector<StorySkeleton> all = Skeletons(sim, unlockedLevels);
+    for (const StorySkeleton& k : all)
+        if (distance(k.ward) <= 2) near.push_back({distance(k.ward), &k});
+    std::stable_sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [d, k] : near) {
+        if (out.size() >= max) break;
+        LineSpec s;
+        s.kind = "bark.gossip";
+        s.stance = ToString(k->theme);
+        s.listener = Listener::Neighbour;
+        s.knowsRen = false;
+        s.templated = true;  // from the skeleton's rumour, never the model (STREAMING.md 5.2)
+        s.situation = "Talk on the street about someone in trouble with the Ledger.";
+        s.intent = "Pass on the rumour.";
+        s.facts = {k->rumour};
+        s.fills["{mark}"] = w.personas[k->mark].name;
+        s.fillPronouns["{mark}"] = PronounsFor(w.personas[k->mark].name);
+        s.allowed.insert("{mark}");
+        s.required.insert("{mark}");
+        s.maxWords = 14;
+        Fingerprint(s, kNone);
+        out.push_back(s);
     }
     return out;
 }

@@ -528,8 +528,8 @@ TEST(Population_StaysStableOverAYear) {
 // Voice and Story (VOICE.md) ---------------------------------------------------------------------
 
 /** A world where Ren has worked for a while and holds one accepted contract (as the voice harness plays). */
-Simulation VoiceWorld(uint64_t seed, BountyId* accepted) {
-    Simulation sim(seed);
+Simulation VoiceWorld(uint64_t seed, BountyId* accepted, const Tuning& tuning = Tuning()) {
+    Simulation sim(seed, tuning);
     sim.AdvanceDays(25);
     *accepted = kNone;
     for (const Bounty* b : sim.Board(2))
@@ -583,7 +583,7 @@ TEST(Voice_CheckerCatchesWhatTheReviewFound) {
     witness.allowed = {"{mark}", "{where}"};
     witness.required = {"{where}"};
     witness.placeOnlyViaFill = true;
-    CHECK(CheckLine(c, witness, "{mark}? Down on {where}. Saw them myself.", names) == LineReject::Copied);
+    CHECK(CheckLine(c, witness, "{mark}? Over at {where}. Saw them myself.", names) == LineReject::Copied);
     CHECK(CheckLine(c, witness, "{mark}? {where}, not long back.", names) == LineReject::None);
     CHECK(CheckLine(c, witness, "Try the docks, I think.", names) == LineReject::MissingFill);
     CHECK(CheckLine(c, witness, "{where}, or maybe the docks.", names) == LineReject::Contradiction);
@@ -670,9 +670,11 @@ TEST(Story_WiringIsAGameNotAFreeWalk) {
     // From the second review: no loops, the requester is never a witness, accepted contracts have no hook,
     // a wrong lead never finds the mark, and a fetch has a price.
     int arcs = 0, hooks = 0, trades = 0, cold = 0, fetchesPriced = 0;
+    Tuning high;
+    high.story_active_max = 4;  // a high tier, so posted contracts (with hooks) run as stories too
     for (uint64_t seed = 1; seed <= 8; ++seed) {
         BountyId accepted = kNone;
-        Simulation sim = VoiceWorld(seed, &accepted);
+        Simulation sim = VoiceWorld(seed, &accepted, high);
         for (const StoryArc& arc : ArcsToVoice(sim, 5, 3)) {
             const Bounty& b = sim.GetWorld().bounties[arc.bounty];
             ++arcs;
@@ -787,40 +789,295 @@ TEST(Voice_LinesMustFitTheirStance) {
     CHECK(CheckLine(c, m, "Please, hunter. My family needs me.", names) == LineReject::None);
 }
 
-TEST(Story_CastPerLevelIsATuningKnob) {
-    // Few story parts per level means fewer NPCs with emergent stories, and fewer lines to generate.
-    auto run = [](int castPerLevel, int arcsPerLevel, size_t* arcsOut) {
+TEST(Story_SlotsAndCastAreTuningKnobs) {
+    // One story at a time by default (the contract Ren is on); more slots and a bigger cast on stronger hardware.
+    auto run = [](int slots, int castMax, size_t* parts) {
         Tuning t;
-        t.story_cast_per_level = castPerLevel;
-        t.story_arcs_per_level = arcsPerLevel;
+        t.story_active_max = slots;
+        t.story_cast_max = castMax;
         Simulation sim(5, t);
         sim.AdvanceDays(25);
         for (const Bounty* b : sim.Board(2))
             if (sim.Accept(b->id)) break;
         StoryCast cast;
         const auto arcs = ArcsToVoice(sim, 5, 10, &cast);
-        *arcsOut = arcs.size();
-        size_t parts = 0;
-        for (const auto& [d, ids] : cast.cast) {
-            // A mark always holds their part, so a level can exceed the cap by its marks only.
-            size_t marks = 0;
-            for (const StoryArc& a : arcs) marks += sim.GetWorld().personas[sim.GetWorld().bounties[a.bounty].mark].district == d;
-            CHECK(ids.size() <= size_t(castPerLevel) + marks);
-            parts += ids.size();
-        }
-        for (const auto& [d, n] : cast.arcs) CHECK(n <= std::max(arcsPerLevel, 1));
+        int accepted = 0;
+        for (const StoryArc& a : arcs) accepted += sim.GetWorld().bounties[a.bounty].state == BountyState::Accepted;
+        CHECK(accepted == 1);
+        CHECK(int(arcs.size()) <= std::max(slots, 1));
+        // The marks always hold their parts, so the cast can pass the cap by its marks only.
+        CHECK(cast.Total() <= size_t(castMax) + arcs.size());
         for (const StoryArc& a : arcs)
             for (const StoryNode& n : a.nodes) CHECK(cast.Holds(n.speaker));
         for (PersonaId p : CrowdVoices(sim, 5, cast)) CHECK(!cast.Holds(p));
-        return parts;
+        *parts = cast.Total();
+        return arcs.size();
     };
-    size_t fewArcs = 0, manyArcs = 0;
-    const size_t few = run(2, 1, &fewArcs);
-    const size_t many = run(30, 4, &manyArcs);
-    CHECK(few < many);
-    CHECK(fewArcs <= manyArcs);
-    std::printf("    (cast 2/level, 1 story/level: %zu parts in %zu stories; cast 30, 4 stories: %zu parts in %zu stories)\n", few,
-                fewArcs, many, manyArcs);
+    size_t fewParts = 0, manyParts = 0;
+    const size_t one = run(1, 12, &fewParts);
+    const size_t three = run(3, 40, &manyParts);
+    CHECK(one == 1);
+    CHECK(three > one && manyParts > fewParts);
+    std::printf("    (1 slot: %zu story, %zu parts; 3 slots: %zu stories, %zu parts)\n", one, fewParts, three, manyParts);
+}
+
+TEST(Wards_GridFromBuildings) {
+    Tuning t;
+    t.ward_ring_width_m = 100;
+    t.populated_wards_per_level = 2;
+    LevelBounds lb;
+    lb.level = District::Docks;
+    lb.minX = -400; lb.maxX = 400; lb.minY = -400; lb.maxY = 400; lb.minZ = 0; lb.maxZ = 90;
+    std::vector<BuildingInfo> bs;
+    auto add = [&](double x, double y, double z, const char* tag, int n) {
+        for (int i = 0; i < n; ++i) bs.push_back({District::Docks, x + i * 0.01, y, z, tag});
+    };
+    add(10, 10, 10, "depot", 20);          // core, lower band
+    add(0, 150, 50, "crane yard", 12);     // ring 1 north, mid band
+    add(150, 150, 80, "customs gate", 12); // ring 2 northeast (212 m out), upper band
+    add(0, 250, 50, "crane yard", 10);     // ring 2 north, mid band
+    add(0, -150, 50, "waterfront", 10);    // ring 1 south
+    add(0, -350, 50, "waterfront", 1);     // ring 3 south: too sparse, so the south outskirts
+    add(-150, 0, 50, "not a type", 9);     // ring 1 west: no valid tag, typed from the level's list
+    const auto wards = BuildWardGrid(t, {lb}, bs);
+    std::map<std::string, const Ward*> byCode;
+    for (const Ward& w : wards) {
+        CHECK(!byCode.count(w.code));  // codes are unique
+        byCode[w.code] = &w;
+        CHECK(w.id == WardId(&w - wards.data()));
+    }
+    CHECK(byCode.count("DOC-Q0-DEPOT-LOW") == 1);
+    CHECK(byCode.count("DOC-Q1-N-CRANE_YARD-MID") == 1);
+    CHECK(byCode.count("DOC-Q2-NE-CUSTOMS_GATE-UP") == 1);
+    CHECK(byCode.count("DOC-Q2-N-CRANE_YARD-MID") == 1);
+    CHECK(byCode.count("DOC-QX-S") == 1);
+    if (const Ward* sx = byCode["DOC-QX-S"]) {
+        CHECK(sx->outskirts && !sx->populated);
+        CHECK(WardName(*sx) == "the South Outskirts");
+        CHECK(WardPhrase(*sx) == "the south outskirts");
+    }
+    if (const Ward* ne = byCode["DOC-Q2-NE-CUSTOMS_GATE-UP"]) {
+        CHECK(WardName(*ne) == "Ward 2 Northeast, Upper Customs Gate");
+        CHECK(WardPhrase(*ne) == "the upper customs gate in Ward 2 Northeast");
+    }
+    if (const Ward* core = byCode["DOC-Q0-DEPOT-LOW"]) {
+        CHECK(core->populated);  // the densest
+        CHECK(WardName(*core) == "the Core, Lower Depot");
+        // The core neighbours ring 1 in its own band only: here nothing, since ring 1 is all mid band.
+        CHECK(core->neighbours.empty());
+    }
+    const Ward* n1 = byCode["DOC-Q1-N-CRANE_YARD-MID"];
+    const Ward* n2 = byCode["DOC-Q2-N-CRANE_YARD-MID"];
+    if (n1 && n2) CHECK(std::count(n1->neighbours.begin(), n1->neighbours.end(), n2->id) == 1);
+    int populated = 0;
+    for (const Ward& w : wards) populated += w.populated;
+    CHECK(populated == 2);
+    // Same input, same grid.
+    const auto again = BuildWardGrid(t, {lb}, bs);
+    CHECK(again.size() == wards.size());
+    for (size_t i = 0; i < wards.size() && i < again.size(); ++i) CHECK(again[i].code == wards[i].code);
+}
+
+TEST(Wards_EveryResidentLivesInAPopulatedWardOfTheirLevel) {
+    Simulation sim(21);
+    const World& w0 = sim.GetWorld();
+    for (int d = 0; d < kDistricts; ++d) {
+        int populated = 0, outskirts = 0;
+        for (const Ward& wd : w0.wards)
+            if (wd.level == District(d)) { populated += wd.populated; outskirts += wd.outskirts; }
+        CHECK(populated == w0.tuning.populated_wards_per_level);
+        CHECK(outskirts > 0);
+    }
+    for (int day = 0; day < 120; ++day) {
+        sim.AdvanceDays(1);
+        for (const Persona& p : sim.GetWorld().personas) {
+            if (!p.AtLarge()) continue;
+            const Ward* wd = sim.GetWorld().W(p.ward);
+            CHECK(wd && wd->populated && wd->level == p.district);
+            if (!(wd && wd->populated && wd->level == p.district)) return;
+        }
+    }
+    // The ward's type shapes who lives there: residents fit their ward's trade better than the level average.
+    const World& w = sim.GetWorld();
+    double fitHere = 0, fitAnywhere = 0;
+    int n = 0;
+    for (const Persona& p : w.personas) {
+        if (!p.AtLarge()) continue;
+        fitHere += detail::JobFit(w, w.wards[p.ward], p);
+        int sum = 0, count = 0;
+        for (const Ward& wd : w.wards)
+            if (wd.level == p.district && wd.populated) { sum += detail::JobFit(w, wd, p); ++count; }
+        fitAnywhere += count ? double(sum) / count : 0;
+        ++n;
+    }
+    CHECK(fitHere > fitAnywhere * 1.2);
+    std::printf("    (job fit in own ward %.2f vs level average %.2f)\n", fitHere / n, fitAnywhere / n);
+}
+
+TEST(Wards_AddingWardsChangesNothingElse) {
+    // Wards use their own random streams: economy, factions and contracts play out as they always did.
+    Tuning a, b;
+    b.ward_sim_buildings = 300;
+    b.populated_wards_per_level = 3;
+    Simulation x(8, a), y(8, b);
+    x.AdvanceDays(60);
+    y.AdvanceDays(60);
+    CHECK(x.GetWorld().events.size() == y.GetWorld().events.size());
+    CHECK(x.GetWorld().bounties.size() == y.GetWorld().bounties.size());
+    CHECK(x.GetWorld().rng.State() == y.GetWorld().rng.State());
+}
+
+TEST(Wards_LeadsNameTheWard) {
+    BountyId id = kNone;
+    Simulation sim = VoiceWorld(4, &id);
+    CHECK(id != kNone);
+    if (id == kNone) return;
+    const World& w = sim.GetWorld();
+    const Persona& mark = w.personas[w.bounties[id].mark];
+    int named = 0;
+    for (const Lead& l : sim.Leads(id)) {
+        const Ward* wd = w.W(l.ward);
+        CHECK(wd && wd->level == l.where);
+        if (!l.wrong) CHECK(l.ward == mark.ward);
+        named += wd != nullptr;
+    }
+    CHECK(named > 0);
+    // The story says it: {where} is the ward, and Track goes there.
+    for (const StoryNode& n : BuildArc(sim, id).nodes)
+        for (const Branch& br : n.branches)
+            if (br.activity == Activity::Track && n.beat == Beat::Search) {
+                CHECK(br.ward != kNone);
+                CHECK(br.label.find(" in ") != std::string::npos || br.label.find("outskirts") != std::string::npos);
+            }
+}
+
+TEST(Promotion_MeaningfulInteractionsWithinBudget) {
+    Tuning t;
+    t.promotions_per_ward_shift = 1;
+    t.promotions_pool = 3;
+    t.promotions_pool_refill = 2;
+    Simulation sim(13, t);
+    sim.AdvanceDays(3);
+    sim.AdvanceShift();  // mid-day: the pool refills only at the next day start
+    const World& w = sim.GetWorld();
+    std::vector<WardId> populated, crowdOnly;
+    for (const Ward& wd : w.wards) {
+        if (wd.level != District::Foundation) continue;
+        (wd.populated ? populated : crowdOnly).push_back(wd.id);
+    }
+    CHECK(populated.size() >= 3 && !crowdOnly.empty());
+
+    // The crowd member is the same person every time, and a promotion keeps their look and trade.
+    const CrowdMember c = sim.CrowdAt(populated[0], 7);
+    CHECK(c.key == sim.CrowdAt(populated[0], 7).key && c.key != sim.CrowdAt(populated[0], 8).key);
+    CHECK(c.scanLabel.find("no record") != std::string::npos);
+    const size_t before = w.personas.size();
+    const PromoteResult r = sim.Promote(populated[0], 7, Interaction::Violence);
+    CHECK(r.ok && !r.known && r.id == PersonaId(before));
+    const Persona& p = sim.GetWorld().personas[r.id];
+    CHECK(p.promoted && p.ward == populated[0] && p.district == District::Foundation);
+    CHECK(p.job == c.job && p.look.coatColour == c.look.coatColour && p.age == c.age);
+    CHECK(p.grudgeRen > 0.3f && !p.memories.empty() && p.memories.back().kind == MemoryKind::HurtByRen);
+    CHECK(sim.CrowdAt(populated[0], 7).promoted == r.id);  // the game shows the person now, not the crowd
+
+    // Budget: one per ward per shift; meeting the same person again costs nothing.
+    CHECK(sim.Promote(populated[0], 8, Interaction::Helped).error == "ward_budget");
+    const PromoteResult again = sim.Promote(populated[0], 7, Interaction::Questioned);
+    CHECK(again.ok && again.known && again.id == r.id);
+    // Crowd-only wards never promote, but the street still hears about it.
+    const size_t events = sim.GetWorld().events.size();
+    const PromoteResult outskirts = sim.Promote(crowdOnly[0], 1, Interaction::Violence);
+    CHECK(!outskirts.ok && outskirts.error == "crowd_only_ward" && outskirts.event != kNone);
+    CHECK(sim.GetWorld().events.size() == events + 1);
+    // The city-wide pool: 3, one spent; two more wards, then empty.
+    CHECK(sim.Promote(populated[1], 1, Interaction::Scanned).ok);
+    CHECK(sim.Promote(populated[2], 1, Interaction::Scanned).ok);
+    sim.AdvanceShift();
+    CHECK(sim.Promote(populated[0], 9, Interaction::Scanned).error == "pool_empty");
+    sim.AdvanceDays(1);  // refilled
+    CHECK(sim.Promote(populated[0], 9, Interaction::Scanned).ok);
+}
+
+TEST(Promotion_ForgottenResidentsFadeAndComeBack) {
+    Tuning t;
+    t.residents_per_ward = 1;  // every populated ward is over its cap
+    t.resident_forget_days = 2;
+    t.promotions_pool = 50;
+    t.promotions_per_ward_shift = 5;
+    Simulation sim(17, t);
+    WardId ward = kNone;
+    for (const Ward& wd : sim.GetWorld().wards)
+        if (wd.populated) { ward = wd.id; break; }
+    const PromoteResult scanned = sim.Promote(ward, 3, Interaction::Scanned);
+    const PromoteResult hurt = sim.Promote(ward, 4, Interaction::Violence);
+    CHECK(scanned.ok && hurt.ok);
+    sim.AdvanceDays(4);
+    const World& w = sim.GetWorld();
+    // Untroubled and forgotten: faded. Holding a grudge: kept.
+    CHECK(w.personas[scanned.id].life == LifeState::Faded);
+    CHECK(w.personas[hurt.id].AtLarge());
+    // Met again: the same person comes back, memories and all.
+    const size_t memories = w.personas[scanned.id].memories.size();
+    const PromoteResult back = sim.Promote(ward, 3, Interaction::Questioned);
+    CHECK(back.ok && back.known && back.id == scanned.id);
+    CHECK(sim.GetWorld().personas[scanned.id].AtLarge());
+    CHECK(sim.GetWorld().personas[scanned.id].memories.size() == memories + 1);
+}
+
+TEST(Promotion_ReplaysExactly) {
+    auto play = [] {
+        Simulation sim(29);
+        sim.AdvanceDays(5);
+        WardId ward = kNone;
+        for (const Ward& wd : sim.GetWorld().wards)
+            if (wd.populated && wd.level == District::Undertrack) { ward = wd.id; break; }
+        sim.Promote(ward, 2, Interaction::Helped);
+        sim.AdvanceDays(5);
+        sim.Promote(ward, 5, Interaction::Witnessed);
+        sim.AdvanceDays(20);
+        return sim.StateHash();
+    };
+    CHECK(play() == play());
+}
+
+TEST(Story_KnownPeopleComeFirstAndSkeletonsSimmer) {
+    Tuning t;
+    t.story_active_max = 1;
+    BountyId id = kNone;
+    Simulation sim = VoiceWorld(6, &id, t);
+    CHECK(id != kNone);
+    if (id == kNone) return;
+    // Ren gets to know one of the witnesses who aren't first in line: they move to the front.
+    std::vector<Lead> leads = sim.Leads(id);
+    PersonaId later = kNone;
+    for (size_t i = 1; i < leads.size(); ++i)
+        if (leads[i].witness != leads[0].witness) { later = leads[i].witness; break; }
+    if (later != kNone) {
+        sim.Interact(later, Interaction::Questioned);
+        bool first = false;
+        for (const StoryNode& n : BuildArc(sim, id).nodes)
+            if (n.role == Role::Witness) { first = n.speaker == later; break; }
+        CHECK(first);
+    }
+    // One slot: the accepted contract is the only story; the rest are skeletons.
+    CHECK(ArcsToVoice(sim, 5).size() == 1);
+    const auto skeletons = Skeletons(sim, 5);
+    CHECK(!skeletons.empty());
+    for (size_t i = 1; i < skeletons.size(); ++i) CHECK(skeletons[i - 1].score >= skeletons[i].score);
+    for (const StorySkeleton& k : skeletons) {
+        CHECK(sim.GetWorld().bounties[k.bounty].state == BountyState::Posted);
+        CHECK(k.rumour.find("{mark}") != std::string::npos && k.premise.find("{mark}") != std::string::npos);
+    }
+    // Gossip: templated, from the skeletons near a ward; off when the toggle is off.
+    const WardId ward = sim.GetWorld().personas[skeletons[0].mark].ward;
+    const auto gossip = GossipBarks(sim, ward, 5);
+    CHECK(!gossip.empty());
+    for (const LineSpec& g : gossip) {
+        CHECK(g.templated && g.kind == "bark.gossip" && g.fills.count("{mark}"));
+        CHECK(!TemplateLines(g).empty());
+    }
+    sim.MutableWorld().tuning.gossip_from_skeletons = 0;
+    CHECK(GossipBarks(sim, ward, 5).empty());
 }
 
 TEST(Story_WitnessSaysWhatTheLeadsSay) {
@@ -834,12 +1091,15 @@ TEST(Story_WitnessSaysWhatTheLeadsSay) {
             if (n.role != Role::Witness || !n.line.fills.count("{where}")) continue;
             ++witnesses;
             CHECK(n.line.required.count("{where}") == 1);
-            bool matches = false;  // the bark's place is that witness's own lead, as the UI shows it
+            bool matches = false;  // the bark's place is that witness's own lead, as the UI shows it: the ward
             for (const Lead& l : leads)
-                if (l.witness == n.speaker && PlacePhrase(l.where) == n.line.fills.at("{where}")) matches = true;
+                if (l.witness == n.speaker && sim.GetWorld().W(l.ward) && WardPhrase(*sim.GetWorld().W(l.ward)) == n.line.fills.at("{where}")) matches = true;
             CHECK(matches);
             for (const Branch& br : n.branches)
-                if (br.activity == Activity::Track) CHECK(PlacePhrase(br.where) == n.line.fills.at("{where}"));
+                if (br.activity == Activity::Track) {
+                    const Ward* wd = sim.GetWorld().W(br.ward);
+                    CHECK(wd && wd->level == br.where && WardPhrase(*wd) == n.line.fills.at("{where}"));
+                }
         }
     }
     CHECK(witnesses > 0);

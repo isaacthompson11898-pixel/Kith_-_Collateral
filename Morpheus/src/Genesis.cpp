@@ -57,6 +57,8 @@ FactionId AddFaction(World& w, const std::string& name, const std::string& ideol
 
 } // namespace
 
+int LevelJobWeight(District d, Occupation job) { return kJobMix[int(d)][int(job)]; }
+
 PersonaId SpawnPersona(World& w, District d) {
     Persona p;
     p.id = PersonaId(w.personas.size());

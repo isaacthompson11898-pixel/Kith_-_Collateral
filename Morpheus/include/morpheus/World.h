@@ -21,6 +21,7 @@ using FactionId = int32_t;
 using EventId = int32_t;
 using RumourId = int32_t;
 using BountyId = int32_t;
+using WardId = int32_t;
 constexpr int32_t kNone = -1;
 /** Ren is not a persona: the player is the world's one outside participant. */
 constexpr PersonaId kRen = -2;
@@ -60,7 +61,8 @@ enum class Occupation : uint8_t {
     Labourer, Grower, WaterTech, Medic, Mechanic, Chemist, Merchant, Fence, Clerk, Hunter, Enforcer, Count
 };
 
-enum class LifeState : uint8_t { AtLarge, Captured, Dead, Fled };
+/** Faded: a promoted resident Ren stopped dealing with, gone back into the crowd (STREAMING.md 4.3). */
+enum class LifeState : uint8_t { AtLarge, Captured, Dead, Fled, Faded };
 
 /** The persona genome: fixed at birth, drives every decision. All 0..1. */
 struct Traits {
@@ -100,7 +102,9 @@ struct Tie {
 
 enum class MemoryKind : uint8_t {
     WasRobbed, WasAssaulted, LostLovedOne, LovedOneTaken, WasHelped, FoundedFaction, JoinedFaction,
-    WasReleasedByRen, LostJob, Moved
+    WasReleasedByRen, LostJob, Moved,
+    // Ren's meaningful interactions with someone in the crowd (STREAMING.md 4.1).
+    ScannedByRen, QuestionedByRen, HurtByRen, HelpedByRen, SawRenWork
 };
 
 struct Memory {
@@ -151,6 +155,13 @@ struct Persona {
     int wantedTier = 0;
     int lastOffenceShift = -1000;
 
+    /** Where in the level they live and work (STREAMING.md). Always a populated ward of `district`. */
+    WardId ward = kNone;
+    /** Came out of the crowd: the crowd member Ren dealt with, kept with the same look and type. */
+    bool promoted = false;
+    uint64_t crowdKey = 0;
+    int lastRenContactShift = -100000;
+
     std::map<PersonaId, Tie> ties;
     std::vector<Memory> memories;
     std::map<RumourId, Belief> beliefs;
@@ -192,6 +203,34 @@ struct Faction {
 };
 
 // ---------------------------------------------------------------------------------------------
+// Wards (STREAMING.md section 2): each level's postcode. Rings around the map's centre, compass
+// segments, a ward type and a height band. Past the last dense ring of a segment is its outskirts.
+// ---------------------------------------------------------------------------------------------
+
+enum class Segment : uint8_t { None, N, NE, E, SE, S, SW, W, NW };
+enum class Band : uint8_t { Lower, Mid, Upper };
+/** A meaningful interaction (STREAMING.md 4.1). Bumping and walking past are not one. */
+enum class Interaction : uint8_t { Scanned, Questioned, Violence, Helped, Witnessed };
+
+struct Ward {
+    WardId id = kNone;
+    District level = District::Foundation;
+    int ring = 0;                      // 0 = the core
+    Segment segment = Segment::None;   // None for the core and nothing else
+    Band band = Band::Mid;
+    bool outskirts = false;            // past the last dense ring of its segment: no type, no band
+    std::string type;                  // from the level's ward type list; empty for outskirts
+    std::string code;                  // FND-Q2-NE-MARKET-LOW
+    int buildings = 0;
+    bool populated = false;            // residents and stories live here; otherwise crowd only
+    float crowdScale = 1.0f;           // crowd density against the level's typical ward
+    std::vector<WardId> neighbours;
+    // Promotion budget (per ward, per shift).
+    int promotionShift = -1;
+    int promotionsThisShift = 0;
+};
+
+// ---------------------------------------------------------------------------------------------
 // Events, rumours, bounties
 // ---------------------------------------------------------------------------------------------
 
@@ -200,7 +239,7 @@ enum class EventKind : uint8_t {
     Theft, Assault, Murder, Sabotage, Migration, FactionFormed, FactionJoined, FactionFractured,
     FactionCollapsed, Leaderless, SuccessionDispute, LeaderChosen, TerritoryDispute, Disappearance,
     SwornVengeance, BountyPosted, BountyTakenByRival, BountyExpired, BountyCompleted, MarkEscaped,
-    MarkReleased, MarkFled, Count
+    MarkReleased, MarkFled, CrowdIncident, Promoted, Faded, Count
 };
 
 /** Narrative scale (Morpheus design, "Multiple layers of narrative"). */
@@ -233,6 +272,7 @@ struct Rumour {
     PersonaId subject = kNone;  // who it is about (kRen for Ren)
     PersonaId about = kNone;    // second party (the mark Ren took, the hoarder's level...)
     District where = District::Foundation;
+    WardId ward = kNone;  // sightings: the ward the subject was in
     int shift = 0;
     EventId origin = kNone;
 };
@@ -309,6 +349,10 @@ struct World {
     std::vector<WorldEvent> events;
     std::vector<Rumour> rumours;
     std::vector<Bounty> bounties;
+    std::vector<Ward> wards;
+    /** City-wide promotions left (refilled daily), and crowd members already promoted, by crowd key. */
+    int promotionsPool = 0;
+    std::map<uint64_t, PersonaId> promotedFrom;
 
     /** Live territorial disputes: key (factionA, factionB, level) -> the event that opened it. */
     std::map<std::array<int, 3>, EventId> disputes;
@@ -330,6 +374,8 @@ struct World {
         return (id >= 0 && id < int(factions.size())) ? &factions[id] : nullptr;
     }
     DistrictState& D(District d) { return districts[int(d)]; }
+    const Ward* W(WardId id) const { return (id >= 0 && id < int(wards.size())) ? &wards[id] : nullptr; }
+    Ward* W(WardId id) { return (id >= 0 && id < int(wards.size())) ? &wards[id] : nullptr; }
     const DistrictState& D(District d) const { return districts[int(d)]; }
 };
 
@@ -343,6 +389,9 @@ const char* ToString(BountyType t);
 const char* ToString(BountyState s);
 const char* ToString(Outcome o);
 const char* ToString(LifeState s);
+const char* ToString(Segment s);
+const char* ToString(Band b);
+const char* ToString(Interaction i);
 std::string Describe(const Fragment& f);
 
 } // namespace morpheus

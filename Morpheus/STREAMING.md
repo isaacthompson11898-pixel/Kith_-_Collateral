@@ -248,18 +248,29 @@ Lines are still generated while Ren is away (`VOICE.md`), in this order:
 | `story_cast_max` | Story NPCs across active stories | by tier |
 | `story_witnesses_max` | Witnesses per story | 3 |
 | `gossip_from_skeletons` | Simmering stories surface as gossip | on |
-| `board_from_skeletons` | Simmering stories surface on the board | on |
-| `hook_generate_when_idle` | Generate hooks in advance when the model is idle | on |
+| `hook_generate_when_idle` | Generate hooks in advance when the model is idle (Unreal voice scheduler, not Morpheus) | on |
+
+`board_from_skeletons` was dropped: a skeleton is a posted contract, so it's already on the board. `crowd_density` belongs to the Unreal crowd (Mass), not Morpheus.
 
 ## 11. Build order (when approved)
 
-1. **Morpheus:**
+1. **Morpheus (built, 21 Dec 2026):**
    - wards under `District`;
    - residents per ward from the recipe;
    - `Promote` / `Demote` with budgets;
    - skeletons;
    - `story_active_max`;
    - tests for determinism and the caps.
+
+   What's in the code:
+   - `Wards.h` / `Wards.cpp`: `BuildWardGrid` makes wards from streamed buildings (ring, segment, band, type, outskirts, codes such as `FND-Q1-NE-CHEM_LABS-UP`). Until a level streams, `StandInCity` makes a stand-in set of buildings per level.
+   - Residents settle in a populated ward that fits their job, near family. `Simulation::WardResidents` lists them.
+   - `CrowdAt(ward, slot)` gives a crowd member (job, age, traits, look, scan label) from a fixed key, so the same spot gives the same person every time.
+   - `Promote(ward, slot, why)` turns one into a resident, within the per-ward and city budgets. Forgotten promoted residents fade back to the crowd after `resident_forget_days` and come back the same if met again. (`Demote` became fading.)
+   - Leads name the ward; the cold-trail local is someone Ren knows in that ward first.
+   - Story slots (`story_active_max`, `story_cast_max`), skeletons (`Skeletons()`), and gossip barks (`GossipBarks`, templated, no model).
+   - `morpheus_cli --wards` prints the wards per level.
+   - Adding wards changes nothing else in the sim; it's tested.
 2. **Text test:** run a season headless with scripted promotions, and check the storyboards pick known residents.
 3. **Unreal prototype:** one ward volume in the Foundation greybox, with Mass crowd and Smart Object routines, and one scan → promote swap.
 4. **Bridge:**
@@ -275,12 +286,12 @@ Lines are still generated while Ren is away (`VOICE.md`), in this order:
 2. **Leads** name the ward.
 3. **The character mix** is generated (section 2.5).
 4. **Showing a promotion:** as in section 4.5. Before promotion a scan shows a generic type ("dock hand, no record"), and that's also what any crowd member shows, in any ward. After promotion it shows their name, job, ward and one line they remember of Ren. Promoted people go in a **Known faces** list in the visor. There's no pop-up and no reward.
+5. **Crowd barks** per character type are generated once, then approved.
 6. **Ring width:** 2 km for now (`ward_ring_width_m`). Raise it to cut the number of wards.
 7. **Outskirts cut-off:** set by the density of streamed buildings, not drawn by hand. It's relative to each level: below 25% of the level's median per segment (section 2.2).
 8. **Centre point:** the geometric centre of each level map's bounds.
 9. **Ward types:** the lists in section 2.6. Level design can override any single ward.
 10. **NPC voice model per tier:** Qwen3-4B Q4 on mid and high tiers. On the low tier, Qwen3-1.7B Q8 writes only the narrow story slots, or templates are used. 1.7B Q4 is dropped. Re-measure with the game running.
-5. **Crowd barks** per character type are generated once, then approved.
 
 ## 13. Still open
 

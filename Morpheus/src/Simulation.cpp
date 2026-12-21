@@ -15,6 +15,144 @@ Simulation::Simulation(uint64_t seed, const Tuning& tuning, const DirectorConfig
     world_.tuning = tuning;
     world_.director = director;
     Genesis(world_);
+    // The stand-in city until the game hands over its own grid (UseWardGrid). Own random stream:
+    // adding wards changes nothing else the world does.
+    std::vector<LevelBounds> levels;
+    std::vector<BuildingInfo> buildings;
+    StandInCity(world_.tuning, seed, &levels, &buildings);
+    SetUpWards(world_, BuildWardGrid(world_.tuning, levels, buildings));
+}
+
+void Simulation::UseWardGrid(std::vector<Ward> wards) { SetUpWards(world_, std::move(wards)); }
+
+CrowdMember Simulation::CrowdAt(WardId ward, uint32_t slot) const { return MakeCrowdMember(world_, ward, slot); }
+
+std::vector<PersonaId> Simulation::WardResidents(WardId ward) const {
+    std::vector<PersonaId> out;
+    for (const Persona& p : world_.personas)
+        if (p.AtLarge() && p.ward == ward) out.push_back(p.id);
+    return out;
+}
+
+namespace {
+void RememberRen(World& w, Persona& p, Interaction why) {
+    p.lastRenContactShift = w.shift;
+    switch (why) {
+    case Interaction::Scanned: Remember(w, p, MemoryKind::ScannedByRen, kRen, -0.1f); break;
+    case Interaction::Questioned: Remember(w, p, MemoryKind::QuestionedByRen, kRen, 0.0f); break;
+    case Interaction::Violence:
+        Remember(w, p, MemoryKind::HurtByRen, kRen, -0.8f);
+        p.grudgeRen = std::min(1.0f, p.grudgeRen + 0.5f);
+        break;
+    case Interaction::Helped:
+        Remember(w, p, MemoryKind::HelpedByRen, kRen, 0.7f);
+        p.grudgeRen = std::max(0.0f, p.grudgeRen - 0.3f);
+        break;
+    case Interaction::Witnessed: Remember(w, p, MemoryKind::SawRenWork, kRen, -0.3f); break;
+    }
+}
+} // namespace
+
+bool Simulation::Interact(PersonaId id, Interaction why) {
+    Persona* p = world_.P(id);
+    if (!p || !p->AtLarge()) return false;
+    p->notable = true;
+    RememberRen(world_, *p, why);
+    return true;
+}
+
+PromoteResult Simulation::Promote(WardId wardId, uint32_t slot, Interaction why) {
+    World& w = world_;
+    const Tuning& t = w.tuning;
+    PromoteResult r;
+    Ward* wd = w.W(wardId);
+    if (!wd) { r.error = "no_such_ward"; return r; }
+    const CrowdMember c = MakeCrowdMember(w, wardId, slot);
+
+    // Someone Ren already knows: no budget needed, unless they had faded and come back.
+    const auto known = w.promotedFrom.find(c.key);
+    if (known != w.promotedFrom.end() && w.personas[known->second].AtLarge()) {
+        r.ok = true;
+        r.known = true;
+        r.id = known->second;
+        Interact(r.id, why);
+        return r;
+    }
+
+    // Whatever happens next, the street saw it.
+    auto incident = [&] {
+        WorldEvent e;
+        e.kind = EventKind::CrowdIncident;
+        e.scale = Scale::Personal;
+        e.district = wd->level;
+        e.magnitude = double(int(why));
+        if (why == Interaction::Violence) {
+            DistrictState& ds = w.D(wd->level);
+            ds.unrest = std::min(1.0, ds.unrest + t.crowd_incident_unrest);
+        }
+        return Emit(w, e);
+    };
+    if (!wd->populated) { r.error = "crowd_only_ward"; r.event = incident(); return r; }
+    if (wd->promotionShift != w.shift) { wd->promotionShift = w.shift; wd->promotionsThisShift = 0; }
+    if (wd->promotionsThisShift >= t.promotions_per_ward_shift) { r.error = "ward_budget"; r.event = incident(); return r; }
+    if (w.promotionsPool <= 0) { r.error = "pool_empty"; r.event = incident(); return r; }
+    ++wd->promotionsThisShift;
+    --w.promotionsPool;
+
+    if (known != w.promotedFrom.end()) {
+        // A faded resident, met again: the same person, memories and all.
+        Persona& p = w.personas[known->second];
+        p.life = LifeState::AtLarge;
+        p.district = wd->level;
+        p.ward = wardId;
+        r.known = true;
+        r.id = p.id;
+    } else {
+        Persona p;
+        p.id = PersonaId(w.personas.size());
+        Rng rng(c.key ^ 0x9e3779b97f4a7c15ULL, 0x6e616d65);
+        p.name = RandomName(rng);
+        p.age = c.age;
+        p.district = wd->level;
+        p.ward = wardId;
+        p.job = c.job;
+        p.traits = c.traits;
+        p.look = c.look;
+        // Wealth by level, then by band (upper city is better off) and ring (the core is richer).
+        const double levelMult = std::pow(t.wage_level_mult, int(wd->level));
+        const double wardMult = std::max(0.2, (1.0 + t.ward_wealth_band_step * int(wd->band)) * (1.0 - t.ward_wealth_ring_step * wd->ring));
+        p.credits = 0.5 * (t.start_credits_min + t.start_credits_max) * levelMult * wardMult * rng.Uniform(0.5, 1.5);
+        if (rng.Chance(t.ledger_debtor_share)) p.debt = rng.Uniform(t.debt_min, t.debt_max);
+        const FactionId lean = LeanFaction(w, *wd);
+        if (lean != kNone && rng.Chance(0.4)) p.faction = lean;
+        else if (p.job == Occupation::Enforcer) p.faction = w.enforcers;
+        else if (p.job == Occupation::Hunter) p.faction = w.ledger;
+        p.promoted = true;
+        p.crowdKey = c.key;
+        w.personas.push_back(p);
+        r.id = p.id;
+        w.promotedFrom[c.key] = p.id;
+        // Someone in the ward who works the same trade knows them: the first thread of a life in the sim.
+        for (const Persona& o : w.personas)
+            if (o.AtLarge() && o.id != r.id && o.ward == wardId && o.job == w.personas[r.id].job) {
+                const float aff = float(rng.Uniform(0.1, 0.5));
+                w.personas[r.id].ties[o.id] = Tie{TieKind::Colleague, aff};
+                w.personas[o.id].ties[r.id] = Tie{TieKind::Colleague, aff};
+                break;
+            }
+    }
+    Persona& p = w.personas[r.id];
+    p.notable = true;
+    RememberRen(w, p, why);
+    r.ok = true;
+    WorldEvent e;
+    e.kind = EventKind::Promoted;
+    e.scale = Scale::Personal;
+    e.district = wd->level;
+    e.a = r.id;
+    e.magnitude = double(int(why));
+    r.event = Emit(w, e);
+    return r;
 }
 
 void Simulation::AdvanceShift() {
@@ -23,9 +161,11 @@ void Simulation::AdvanceShift() {
         TickEconomy(w);
         TickNeeds(w);
         TickFactions(w);
+        TickWards(w);
     }
     TickPersonas(w);
     TickBounties(w);
+    SettleWards(w);  // anyone who changed level this shift gets a ward there
     ++w.shift;
 }
 
@@ -192,7 +332,9 @@ std::vector<Lead> Simulation::Leads(BountyId id) const {
             l.ageShifts = world_.shift - r.shift;
             l.fidelity = belief.fidelity;
             l.where = detail::BelievedWhere(r, rid, p.id, belief.distorted);
-            l.wrong = l.where != world_.personas[b.mark].district;
+            l.ward = detail::BelievedWard(world_, r, rid, p.id, l.where, belief.distorted);
+            const Persona& mark = world_.personas[b.mark];
+            l.wrong = l.where != mark.district || (l.ward != kNone && mark.ward != kNone && l.ward != mark.ward);
             out.push_back(l);
         }
     }
@@ -306,6 +448,8 @@ uint64_t Simulation::StateHash() const {
     for (const Persona& p : w.personas) {
         f.Pod(uint8_t(p.life));
         f.Pod(uint8_t(p.district));
+        f.Pod(int32_t(p.ward));
+        f.Pod(int32_t(p.lastRenContactShift));
         f.Pod(int32_t(p.faction));
         f.Num(p.credits);
         f.Num(p.hunger);
@@ -319,6 +463,9 @@ uint64_t Simulation::StateHash() const {
         f.Num(x.cohesion);
     }
     f.Pod(uint64_t(w.events.size()));
+    f.Pod(int32_t(w.promotionsPool));
+    f.Pod(uint64_t(w.wards.size()));
+    for (const Ward& x : w.wards) f.Pod(uint8_t(x.populated));
     for (const Bounty& b : w.bounties) {
         f.Pod(uint8_t(b.state));
         f.Pod(int32_t(b.mark));

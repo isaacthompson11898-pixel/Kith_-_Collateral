@@ -1,6 +1,7 @@
 #pragma once
 // Morpheus — the emergent world engine for Kith & Collateral.
 // Public surface. The UE layer (UKCWorldSimSubsystem, planned) owns one Simulation and calls only this.
+#include "morpheus/Wards.h"
 #include "morpheus/World.h"
 
 #include <string>
@@ -36,6 +37,7 @@ struct ResolveResult {
 struct Lead {
     PersonaId witness = kNone;
     District where = District::Foundation;
+    WardId ward = kNone;  // the ward the witness names (STREAMING.md: leads name the ward)
     int ageShifts = 0;
     float fidelity = 0.0f;
     bool wrong = false;  // for debug views and tests only; never shown to the player
@@ -80,6 +82,21 @@ public:
     double FetchCost(Good g) const;
     /** Candidate check used by the generator; public so tests and the UE debug view can call it. */
     Invalid Validate(const Bounty& candidate) const;
+
+    // --- Wards, the crowd and promotion (STREAMING.md) ---------------------------------------------
+    /** Replace the stand-in grid with the game's own (built by BuildWardGrid from streamed buildings).
+     *  Every resident is placed again; nothing else in the world changes. */
+    void UseWardGrid(std::vector<Ward> wards);
+    /** The crowd member in a ward's crowd slot: the same person every visit. The game spawns them from this. */
+    CrowdMember CrowdAt(WardId ward, uint32_t slot) const;
+    /** Ren dealt with a crowd member in a way that matters: they become a real resident, within budget
+     *  (promotions_per_ward_shift, promotions_pool). Refused, the person stays crowd and the sim still hears
+     *  what happened as an anonymous incident. A faded resident met again comes back with their memories. */
+    PromoteResult Promote(WardId ward, uint32_t slot, Interaction why);
+    /** Ren dealt with someone who is already a resident: they remember it, and won't fade while it's fresh. */
+    bool Interact(PersonaId id, Interaction why);
+    /** At-large residents of a ward. */
+    std::vector<PersonaId> WardResidents(WardId ward) const;
 
     // --- Reputation and threats --------------------------------------------------------------
     Opinion OpinionOfRen(PersonaId id) const;

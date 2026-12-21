@@ -1,6 +1,6 @@
 // morpheus_cli: run the world headless and read what happened.
 //   morpheus_cli [--seed N] [--days N] [--profile kith|sandbox|war|cosy] [--tuning file.json]
-//                [--levels N] [--play] [--chronicle all|district|none] [--dump-tuning]
+//                [--levels N] [--play] [--chronicle all|district|none] [--wards] [--dump-tuning]
 // --play lets an automatic "Ren" take one contract a day on unlocked levels, so consequences show up.
 #include "morpheus/Simulation.h"
 
@@ -137,6 +137,33 @@ void AutoPlay(Simulation& sim, int levels, int day) {
                 leads.empty() ? "-" : ToString(leads[0].where));
 }
 
+void PrintWards(const Simulation& sim, int levels) {
+    const World& w = sim.GetWorld();
+    std::printf("\n== Wards (populated first; residents, promoted) ==\n");
+    for (int lv = 0; lv < levels; ++lv) {
+        int total = 0, out = 0;
+        for (const Ward& wd : w.wards) {
+            if (int(wd.level) != lv) continue;
+            ++total;
+            out += wd.outskirts;
+        }
+        if (!total) continue;
+        std::printf("  %s: %d wards, %d outskirts\n", ToString(District(lv)), total, out);
+        for (int pass = 0; pass < 2; ++pass)
+            for (const Ward& wd : w.wards) {
+                if (int(wd.level) != lv || wd.populated != (pass == 0) || (pass == 1 && wd.outskirts)) continue;
+                int promoted = 0;
+                const std::vector<PersonaId> res = sim.WardResidents(wd.id);
+                for (PersonaId id : res) promoted += w.P(id)->promoted;
+                std::printf("    %-28s %-44s %4d bldg  %s", wd.code.c_str(), WardName(wd).c_str(), wd.buildings,
+                            wd.populated ? "" : "crowd only");
+                if (wd.populated) std::printf("%zu residents, %d promoted", res.size(), promoted);
+                std::printf("\n");
+            }
+    }
+    std::printf("  promotion pool %d\n", w.promotionsPool);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -148,6 +175,7 @@ int main(int argc, char** argv) {
     std::string chronicle = "district";
     std::string tuningPath;
     bool dumpTuning = false;
+    bool wards = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -159,8 +187,9 @@ int main(int argc, char** argv) {
         else if (a == "--chronicle") chronicle = next();
         else if (a == "--play") play = true;
         else if (a == "--dump-tuning") dumpTuning = true;
+        else if (a == "--wards") wards = true;
         else {
-            std::fprintf(stderr, "usage: morpheus_cli [--seed N] [--days N] [--profile kith|sandbox|war|cosy] [--tuning file] [--levels N] [--play] [--chronicle all|district|none] [--dump-tuning]\n");
+            std::fprintf(stderr, "usage: morpheus_cli [--seed N] [--days N] [--profile kith|sandbox|war|cosy] [--tuning file] [--levels N] [--play] [--chronicle all|district|none] [--wards] [--dump-tuning]\n");
             return 2;
         }
     }
@@ -200,6 +229,7 @@ int main(int argc, char** argv) {
     PrintStorylines(sim, 4);
     PrintBoard(sim, levels);
     PrintReputation(sim);
+    if (wards) PrintWards(sim, levels);
 
     std::map<int, int> kinds;
     for (const WorldEvent& e : w.events) ++kinds[int(e.kind)];

@@ -145,7 +145,7 @@ const char* ToString(EventKind k) {
                               "FactionCollapsed", "Leaderless", "SuccessionDispute", "LeaderChosen",
                               "TerritoryDispute", "Disappearance", "SwornVengeance", "BountyPosted",
                               "BountyTakenByRival", "BountyExpired", "BountyCompleted", "MarkEscaped",
-                              "MarkReleased", "MarkFled"};
+                              "MarkReleased", "MarkFled", "CrowdIncident", "Promoted", "Faded"};
     static_assert(sizeof(n) / sizeof(n[0]) == size_t(EventKind::Count), "EventKind names out of date");
     return int(k) < int(EventKind::Count) ? n[int(k)] : "?";
 }
@@ -166,8 +166,20 @@ const char* ToString(Outcome o) {
     return n[int(o)];
 }
 const char* ToString(LifeState s) {
-    static const char* n[] = {"at large", "captured", "dead", "fled the city"};
+    static const char* n[] = {"at large", "captured", "dead", "fled the city", "faded into the crowd"};
     return n[int(s)];
+}
+const char* ToString(Segment s) {
+    static const char* n[] = {"", "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"};
+    return n[int(s)];
+}
+const char* ToString(Band b) {
+    static const char* n[] = {"lower", "mid", "upper"};
+    return n[int(b)];
+}
+const char* ToString(Interaction i) {
+    static const char* n[] = {"scanned", "questioned", "violence", "helped", "witnessed"};
+    return n[int(i)];
 }
 const char* ToString(Invalid v) {
     static const char* n[] = {"ok", "mark missing", "mark not at large", "mark is protected canon",
@@ -465,6 +477,9 @@ std::string Narrate(const World& w, const WorldEvent& e) {
     case EventKind::MarkEscaped: return a + " escapes Ren and goes to ground.";
     case EventKind::MarkReleased: return "Ren takes " + a + "'s money and lets them walk.";
     case EventKind::MarkFled: return a + " slips out of " + where + ".";
+    case EventKind::CrowdIncident: return "Ren deals with someone in the crowd in " + where + ".";
+    case EventKind::Promoted: return a + " in " + where + " won't forget meeting Ren.";
+    case EventKind::Faded: return a + " drifts back into the crowd in " + where + ".";
     case EventKind::Count: break;
     }
     return ToString(e.kind);

@@ -16,7 +16,7 @@ endif()
 
 add_library(morpheus STATIC
   src/Common.cpp src/Genesis.cpp src/Economy.cpp src/Society.cpp
-  src/Factions.cpp src/Bounties.cpp src/Simulation.cpp src/Voice.cpp src/Story.cpp)
+  src/Factions.cpp src/Bounties.cpp src/Simulation.cpp src/Voice.cpp src/Story.cpp src/Wards.cpp)
 target_include_directories(morpheus PUBLIC include)
 
 add_executable(morpheus_cli tools/morpheus_cli.cpp)

@@ -40,6 +40,7 @@ struct Branch {
     Outcome outcome = Outcome::CapturedAlive;  // Capture / Kill / TakeBribe
     Good good = Good::Food;                     // Fetch
     District where = District::Foundation;      // Track / Fetch
+    WardId ward = kNone;                        // Track: the ward the lead names
     bool coldTrail = false;  // Track: the lead was wrong; the hunt goes on without finding the mark
     double cost = 0.0;       // Fetch: what the goods cost Ren at the source level (the game charges it)
 };
@@ -63,23 +64,44 @@ struct StoryArc {
     int entry = 0;                 // where the player meets the story: the hook, else the first witness
 };
 
-/** Who holds a part in an emergent story, by level. Capped by tuning: story_arcs_per_level stories rooted on
- *  a level (the mark's), story_cast_per_level NPCs with a part (counted on their own level). This is the knob
- *  that sets how much the engine generates: raise it for more emergent narratives. */
+/** Who holds a part in an active story (STREAMING.md 5.1). Capped by tuning: story_active_max stories at once,
+ *  story_cast_max NPCs with a part across them (the marks always hold theirs). These set the engine's load:
+ *  raise them for more emergent stories on stronger hardware. Listed by each NPC's own level. */
 struct StoryCast {
     std::map<District, int> arcs;
     std::map<District, std::set<PersonaId>> cast;
     bool Holds(PersonaId id) const;
     size_t Count(District d) const;
+    size_t Total() const;
 };
 
 /** The story of one contract. Protected cast never speak in a generated node. With a cast, every NPC who takes
- *  a part must fit under story_cast_per_level (the mark always does); witnesses, kin and locals who don't fit
- *  are left out, and a requester who doesn't fit gets no hook or aftermath. */
+ *  a part must fit under story_cast_max (the mark always does); witnesses, kin and locals who don't fit are left
+ *  out, and a requester who doesn't fit gets no hook or aftermath. People Ren already knows are cast first. */
 StoryArc BuildArc(const Simulation& sim, BountyId id, StoryCast* cast = nullptr);
-/** Arcs worth voicing now: the accepted contract first (always), then the top posted ones Ren can see, while
- *  their level has room under story_arcs_per_level and story_cast_per_level. Fills `cast` if given. */
-std::vector<StoryArc> ArcsToVoice(const Simulation& sim, int unlockedLevels, size_t maxPosted = 1, StoryCast* cast = nullptr);
+/** The active stories: the accepted contract (always), then the best-ranked skeletons while story_active_max
+ *  and story_cast_max allow, and at most maxPosted of them. Fills `cast` if given. */
+std::vector<StoryArc> ArcsToVoice(const Simulation& sim, int unlockedLevels, size_t maxPosted = 8, StoryCast* cast = nullptr);
+
+/** A story that isn't running (STREAMING.md 5.2): locked, but with no scenes and no generated lines. */
+struct StorySkeleton {
+    BountyId bounty = kNone;
+    Theme theme = Theme::Justice;
+    std::string premise;            // with {mark}
+    PersonaId mark = kNone;
+    PersonaId requester = kNone;    // kNone when the Ledger posted it
+    WardId ward = kNone;            // the mark's ward
+    std::vector<PersonaId> involved;
+    std::string rumour;             // the one line the street passes around, with {mark}
+    int knownToRen = 0;             // people in it Ren has already dealt with
+    double score = 0.0;             // next-story rank: people Ren knows first, then the director's order
+};
+/** Posted contracts Ren can see, as skeletons, best next story first. */
+std::vector<StorySkeleton> Skeletons(const Simulation& sim, int unlockedLevels);
+/** Gossip barks for a ward (templated, from skeletons in it, next to it, then on its level). Empty when
+ *  gossip_from_skeletons is 0. */
+std::vector<LineSpec> GossipBarks(const Simulation& sim, WardId ward, int unlockedLevels, size_t max = 3);
+
 /** People outside any story who get crowd barks: at most crowd_voices_per_level per unlocked level, those who
  *  have heard most about Ren first. Never protected cast, never anyone holding a story part. */
 std::vector<PersonaId> CrowdVoices(const Simulation& sim, int unlockedLevels, const StoryCast& cast);

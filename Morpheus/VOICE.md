@@ -65,20 +65,20 @@ People outside any story get **crowd barks**: idle talk, a hunter passing, recog
 
 **Named cast never get generated lines.** They are authored only, and are left out of every arc and crowd list.
 
-**How many NPCs get a story is a tuning knob.** Each part in a story (mark, requester, witness, kin, the local on a cold trail) costs generated lines and sim attention. So each level has a budget, in `Tuning.h`, which mirrors `DA_Tuning`:
+**How many NPCs get a story is a tuning knob.** Each part in a story (mark, requester, witness, kin, the local on a cold trail) costs generated lines and sim attention. So the budget is global (the engine carries the active story wherever Ren is), in `Tuning.h`, which mirrors `DA_Tuning`. It replaced the per-level caps (`story_arcs_per_level`, `story_cast_per_level`); see `STREAMING.md` section 5.
 
 | Key | Default | What it caps |
 |---|---|---|
-| `story_arcs_per_level` | 2 | Contracts per level (the mark's level) that run as full branching stories. The rest stay plain board entries. |
-| `story_cast_per_level` | 10 | NPCs per level who can hold a story part at once, counted on their own level. |
+| `story_active_max` | 1 | Story slots: full branching stories at once. Accepted contracts always take one; spare slots go to simmering skeletons. Set by hardware tier (1 / 2 / 3). |
+| `story_cast_max` | 12 | NPCs across all active stories who can hold a part at once. |
 | `story_witnesses_max` | 3 | Witnesses one story asks. |
 | `crowd_voices_per_level` | 4 | NPCs per level outside any story who get generated barks. |
 
 The accepted contract always gets its story, and its mark always holds a part. Every other part is given out in priority order (the accepted contract, then the board) while the level has room. A witness, kin or local who doesn't fit is left out, and a requester who doesn't fit gets no hook or aftermath. `StoryCast` records who holds a part. Crowd barks only go to people who don't.
 
-To get more emergent narratives on stronger hardware, raise these values. In the test world, moving from a cast of 2 and 1 story per level to 30 and 4 took it from 6 parts in 3 stories to 44 parts in 9 stories.
+To get more emergent narratives on stronger hardware, raise these values. In the test world, 1 story slot gives 1 story with 5 parts; 3 slots give 3 stories with 17 parts.
 
-**Some slots are authored, not generated** (`IsTemplatedKind`, from review 2 change 5): `bark.spots_ren`, `mark.spotted` and `requester.*`. They use `TemplateLines` (DRAFT) and are never sent to the model. Every other slot falls back to `TemplateLines` when no generated line passes.
+**Some slots are authored, not generated** (`IsTemplatedKind`, from review 2 change 5): `bark.spots_ren`, `bark.gossip`, `mark.spotted` and `requester.*`. They use `TemplateLines` (DRAFT) and are never sent to the model. Every other slot falls back to `TemplateLines` when no generated line passes.
 
 **Lines must fit their stance** (`FitsStance`, reject `wrong_stance`). These are cheap word checks:
 - a `begs` line pleads, and doesn't call Ren a dog;

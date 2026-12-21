@@ -1,6 +1,7 @@
 #pragma once
 // Internal: the engines and the helpers they share. Not part of the public surface.
 #include "morpheus/Simulation.h"
+#include "morpheus/Wards.h"
 
 #include <vector>
 
@@ -18,6 +19,17 @@ void TickBounties(World& w);     // every shift: generate, validate, direct, run
 Invalid ValidateBounty(const World& w, const Bounty& b);
 PersonaId SpawnPersona(World& w, District d);  // a newborn or newcomer, no ties yet
 void FactionClash(World& w, PersonaId attacker, PersonaId target, EventId cause);
+
+// Wards (Wards.cpp).
+void SetUpWards(World& w, std::vector<Ward> wards);  // install a grid and place every resident
+void SettleWards(World& w);                           // every shift: anyone whose level changed gets a ward there
+void SettleWard(World& w, Persona& p);
+void TickWards(World& w);                             // day start: refill the promotion pool, fade the forgotten
+int JobFit(const World& w, const Ward& wd, const Persona& p);
+int LevelJobWeight(District d, Occupation job);
+FactionId LeanFaction(const World& w, const Ward& wd);
+WardId BelievedWard(const World& w, const Rumour& r, RumourId id, PersonaId believer, District where, bool distorted);
+CrowdMember MakeCrowdMember(const World& w, WardId ward, uint32_t slot);
 
 // Shared helpers.
 EventId Emit(World& w, WorldEvent e);
