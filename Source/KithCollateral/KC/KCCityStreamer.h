@@ -93,6 +93,18 @@ struct KITHCOLLATERAL_API FKCDistrictProfile
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
 	TArray<FKCCityAttachment> Signs;
 
+	/** Shopfront bays (front along +X, width along Y) lined up along every face at each walkable level, a door bay in
+	 *  the middle of each run; when set they replace the single Entrance. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
+	TArray<FKCCityAttachment> Storefronts;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
+	TArray<FKCCityAttachment> StorefrontDoors;
+
+	/** Over each shopfront bay, as wide as one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
+	TArray<FKCCityAttachment> Awnings;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "District|Detail")
 	TArray<TObjectPtr<UStaticMesh>> RoofDetails;
 

@@ -1154,4 +1154,83 @@ bool FKCStreamerSkySignsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerStorefrontsTest, "KithCollateral.Streamer.Storefronts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerStorefrontsTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
+	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
+	Streamer->LoadRadius = 150000.f;
+	Streamer->bEnableDetails = true;
+	Streamer->DetailRadius = 300000.f;
+	Streamer->Zoning.TerraceShare = Streamer->Zoning.UpperShare = 0.f;
+	FKCCityAttachment Shop, Door, Awning;
+	Shop.Mesh = Sphere;
+	Door.Mesh = Cone;
+	Awning.Mesh = Cube;
+	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Residential, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena })
+	{
+		FKCDistrictProfile& P = Streamer->Districts.Add(D);
+		P.Buildings = { Cylinder };
+		P.Plots = 1;
+		P.Storefronts = { Shop };
+		P.StorefrontDoors = { Door };
+		P.Awnings = { Awning };
+	}
+	World->BeginPlay();
+	Streamer->UpdateAround(FVector(50000.f, 50000.f, 0.f), 0.f, 0);
+
+	TArray<FBox> Shops, Doors, Awnings, Buildings;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		UStaticMesh* Mesh = Part ? Part->GetStaticMesh() : nullptr;
+		TArray<FBox>* Into = Mesh == Sphere ? &Shops : Mesh == Cone ? &Doors : Mesh == Cube ? &Awnings : Mesh == Cylinder ? &Buildings : nullptr;
+		for (int32 i = 0; Into && i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			Into->Add(Mesh->GetBoundingBox().TransformBy(Xf));
+		}
+	}
+	TArray<FBox> Bays = Shops;
+	Bays.Append(Doors);
+	int32 OffLevel = 0, Overlapping = 0, InBuilding = 0, Floating = 0;
+	for (int32 i = 0; i < Bays.Num(); ++i)
+	{
+		OffLevel += !FMath::IsNearlyEqual(Bays[i].Min.Z, Streamer->GroundZ + 2.f, 1.0);
+		for (int32 j = i + 1; j < Bays.Num(); ++j)
+		{
+			Overlapping += Bays[i].ExpandBy(-1.f).Intersect(Bays[j].ExpandBy(-1.f));
+		}
+		InBuilding += Buildings.ContainsByPredicate([&](const FBox& B) { return B.ExpandBy(-2.f).Intersect(Bays[i]); });
+	}
+	for (const FBox& A : Awnings)
+	{
+		// Right over a bay: its bottom on the bay's top, above its footprint.
+		Floating += !Bays.ContainsByPredicate([&A](const FBox& B) { return FMath::IsNearlyEqual(A.Min.Z, B.Max.Z, 1.0) && FBox2D(FVector2D(B.Min), FVector2D(B.Max)).ExpandBy(60.f).IsInside(FVector2D(A.GetCenter())); });
+	}
+	AddInfo(FString::Printf(TEXT("shop bays %d, door bays %d, awnings %d (off level %d, overlapping %d, in a building %d, floating awnings %d)"),
+		Shops.Num(), Doors.Num(), Awnings.Num(), OffLevel, Overlapping, InBuilding, Floating));
+	TestTrue(TEXT("buildings get shopfronts"), Shops.Num() > 50);
+	TestTrue(TEXT("each run has a door bay"), Doors.Num() > 10 && Doors.Num() < Shops.Num());
+	TestEqual(TEXT("bays stand on the walkable level"), OffLevel, 0);
+	TestEqual(TEXT("bays never overlap"), Overlapping, 0);
+	TestEqual(TEXT("bays stay outside the building"), InBuilding, 0);
+	TestEqual(TEXT("awnings sit right over a bay"), Floating, 0);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif

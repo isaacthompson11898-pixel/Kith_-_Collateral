@@ -1037,7 +1037,8 @@ void AKCCityStreamer::DressFaces(TConstArrayView<FBox> Solids, const FKCDistrict
 				return false;
 			}
 		}
-		if (Taken.ContainsByPredicate([&Occupied](const FBox& T) { return T.Intersect(Occupied); }))
+		// Touching is fine (bays side by side, an awning on its bay); overlapping is not.
+		if (Taken.ContainsByPredicate([&Occupied](const FBox& T) { return T.ExpandBy(-1.f).Intersect(Occupied); }))
 		{
 			return false;
 		}
@@ -1068,13 +1069,44 @@ void AKCCityStreamer::DressFaces(TConstArrayView<FBox> Solids, const FKCDistrict
 		const float Level = LotLevels[L];
 		// Signs stop short of the next deck up (and its slab).
 		const float Ceiling = L + 1 < LotLevels.Num() ? LotLevels[L + 1] - UpperDeckThickness - 100.f : All.Max.Z - 30.f;
-		// Every walkable level the building stands on or rises through gets a door on both long faces.
-		for (const int32 Side : { 2, 3 })
+		if (Rules.Storefronts.IsEmpty())
 		{
-			const int32 Own = Outermost(Side, Level, 400.f);
-			if (Own != INDEX_NONE)
+			// Every walkable level the building stands on or rises through gets a door on both long faces.
+			for (const int32 Side : { 2, 3 })
 			{
-				Mount(Rules.Entrance, Own, Side, Level + 2.f, 0.f, FlatDepth);
+				const int32 Own = Outermost(Side, Level, 400.f);
+				if (Own != INDEX_NONE)
+				{
+					Mount(Rules.Entrance, Own, Side, Level + 2.f, 0.f, FlatDepth);
+				}
+			}
+		}
+		else
+		{
+			// Shopfronts: a run of bays centred on every face at this level, a door bay in the middle, awnings over them.
+			for (int32 Side = 0; Side < 4; ++Side)
+			{
+				const int32 Own = Outermost(Side, Level, 500.f);
+				const FKCCityAttachment& First = Rules.Storefronts[0];
+				if (Own == INDEX_NONE || !First.Mesh)
+				{
+					continue;
+				}
+				const FQuat Orient(FVector::UpVector, FMath::DegreesToRadians(First.Yaw));
+				const float Bay = First.Mesh->GetBoundingBox().TransformBy(FTransform(Orient)).GetSize().Y + 4.f;	// a hair apart, so bays don't count as overlapping
+				const int32 Bays = FMath::Min(6, FMath::FloorToInt((Solids[Own].GetSize()[1 - Side / 2] - 100.f) / Bay));
+				for (int32 B = 0; B < Bays; ++B)
+				{
+					const float Offset = (B - (Bays - 1) * 0.5f) * Bay;
+					const bool bDoor = B == Bays / 2 && !Rules.StorefrontDoors.IsEmpty();
+					const TArray<FKCCityAttachment>& Choices = bDoor ? Rules.StorefrontDoors : Rules.Storefronts;
+					const FKCCityAttachment& Shop = Choices[Picks.RandRange(0, Choices.Num() - 1)];
+					if (Mount(Shop, Own, Side, Level + 2.f, Offset, FlatDepth) && !Rules.Awnings.IsEmpty())
+					{
+						const FKCCityAttachment& Awning = Rules.Awnings[Picks.RandRange(0, Rules.Awnings.Num() - 1)];
+						Mount(Awning, Own, Side, Level + 2.f + Shop.Mesh->GetBoundingBox().GetSize().Z, Offset, FlatDepth);
+					}
+				}
 			}
 		}
 		// Signs stacked up every face above the doors, alternating either side, as blades sticking out or flat on the wall.
@@ -1089,7 +1121,7 @@ void AKCCityStreamer::DressFaces(TConstArrayView<FBox> Solids, const FKCDistrict
 			for (int32 K = 0; K < 6 && Signs < MaxSigns; ++K)
 			{
 				const FKCCityAttachment& Spec = Rules.Signs[Picks.RandRange(0, Rules.Signs.Num() - 1)];
-				const float Bottom = Level + 450.f + K * SignStep;
+				const float Bottom = Level + (Rules.Storefronts.IsEmpty() ? 450.f : 650.f) + K * SignStep;	// above the awnings
 				const float Height = Spec.Mesh ? Spec.Mesh->GetBoundingBox().GetSize().Z : 0.f;
 				if (Bottom + Height > FMath::Min(Ceiling, Solids[Own].Max.Z - 30.f))
 				{
