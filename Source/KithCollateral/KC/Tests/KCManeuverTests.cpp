@@ -102,4 +102,28 @@ bool FKCJetpackTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCJetBoostTest, "KithCollateral.Maneuver.JetBoost",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCJetBoostTest::RunTest(const FString& Parameters)
+{
+	// From a slow fall, boosting while looking 20 degrees up and to the side reaches jet speed along the view in ~1 s.
+	const FVector Aim = FRotator(20.f, 45.f, 0.f).Vector();
+	FVector V(0.f, 0.f, -1000.f);
+	float TimeToSpeed = -1.f;
+	for (int32 Frame = 0; Frame < 120; ++Frame)
+	{
+		V = UKCManeuverComponent::StepJetBoost(V, Aim, 4500.f, 6000.f, 1.f / 60.f);
+		TestTrue(TEXT("never faster than jet speed"), V.Size() <= 4500.f + 1.f);
+		if (TimeToSpeed < 0.f && V.Size() > 4400.f)
+		{
+			TimeToSpeed = Frame / 60.f;
+		}
+	}
+	TestTrue(TEXT("reaches jet speed within about a second"), TimeToSpeed >= 0.f && TimeToSpeed < 1.2f);
+	TestTrue(TEXT("flies where the camera looks"), FVector::DotProduct(V.GetSafeNormal(), Aim) > 0.999f);
+	TestTrue(TEXT("climbs when looking up"), V.Z > 1000.f);
+	return true;
+}
+
 #endif

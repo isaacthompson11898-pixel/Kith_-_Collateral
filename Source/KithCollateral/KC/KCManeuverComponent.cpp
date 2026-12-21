@@ -101,8 +101,20 @@ void UKCManeuverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		RefreshSpeed();
 	}
 
-	ACharacter* Character = bJetting ? GetCharacter() : nullptr;
-	if (UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr)
+	ACharacter* Character = GetCharacter();
+	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (!Movement)
+	{
+		return;
+	}
+	if (IsJetBoosting())
+	{
+		// Fly where the camera looks, nose first; this owns the whole velocity, so gravity has no say.
+		const FRotator View = Character->GetControlRotation();
+		Movement->Velocity = StepJetBoost(Movement->Velocity, View.Vector(), JetBoostSpeed, JetBoostAcceleration, DeltaTime);
+		Character->SetActorRotation(FRotator(0.f, View.Yaw, 0.f));
+	}
+	else if (bJetting)
 	{
 		// Thrust lifts off the ground too: walking would zero the climb, so switch to falling first.
 		if (Movement->IsMovingOnGround())
@@ -111,6 +123,18 @@ void UKCManeuverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		}
 		Movement->Velocity.Z = StepJetpackZ(Movement->Velocity.Z, JetpackClimbSpeed, JetpackAcceleration, DeltaTime);
 	}
+}
+
+FVector UKCManeuverComponent::StepJetBoost(const FVector& Velocity, const FVector& Aim, float Speed, float Acceleration, float DeltaTime)
+{
+	return FMath::VInterpConstantTo(Velocity, Aim.GetSafeNormal() * Speed, DeltaTime, Acceleration);
+}
+
+bool UKCManeuverComponent::IsJetBoosting() const
+{
+	const ACharacter* Character = GetCharacter();
+	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	return bWantsSprint && Movement && Movement->IsFalling();
 }
 
 float UKCManeuverComponent::StepJetpackZ(float VelocityZ, float ClimbSpeed, float Acceleration, float DeltaTime)

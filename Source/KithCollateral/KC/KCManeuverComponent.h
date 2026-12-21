@@ -53,6 +53,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Maneuver")
 	bool IsJetpacking() const { return bJetting; }
 
+	/** Velocity after one jet-boost step: eases towards Aim * Speed at Acceleration (gravity is ignored while boosting). Pure so it can be tested. */
+	static FVector StepJetBoost(const FVector& Velocity, const FVector& Aim, float Speed, float Acceleration, float DeltaTime);
+
+	/** Jet boost: sprint held while airborne flies the character where the camera looks, like a jet. */
+	UFUNCTION(BlueprintPure, Category = "Maneuver")
+	bool IsJetBoosting() const;
+
 	/** shortcut: endless fuel, no VFX/sound; add a fuel tank (like the ship's boost) and thruster FX when the jetpack is designed. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (Units = "cm/s"))
 	float JetpackClimbSpeed = 1200.f;
@@ -63,6 +70,13 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0", ClampMax = "1"))
 	float JetpackAirControl = 0.8f;
+
+	/** shortcut: no fuel, no body tilt or FX; add a fuel tank, a flying pose and contrails when the jetpack is designed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (Units = "cm/s"))
+	float JetBoostSpeed = 4500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0"))
+	float JetBoostAcceleration = 6000.f;
 
 	/** Held, like jump (Space still jumps from the ground; holding it keeps climbing). */
 	UPROPERTY(EditAnywhere, Category = "Maneuver|Keys")
