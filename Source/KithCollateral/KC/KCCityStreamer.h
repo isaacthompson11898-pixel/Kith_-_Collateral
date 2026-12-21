@@ -8,6 +8,9 @@
 class UHierarchicalInstancedStaticMeshComponent;
 class UInstancedStaticMeshComponent;
 class USpotLightComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UMaterialParameterCollection;
 class UStaticMesh;
 
 /** City district types (phase 1 zoning). */
@@ -674,6 +677,23 @@ public:
 	/** Cars placed by the last UpdateSkyTraffic, for tests. */
 	int32 GetSkyCarCount() const;
 
+	/** Pack-building materials whose windows should light only at night: streamed buildings get a dynamic copy whose
+	 *  NightGlowParameter follows CityParameters' "Night" (the day-night actor), scaled by NightGlowAmount. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Night")
+	TArray<TObjectPtr<UMaterialInterface>> NightGlowMaterials;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Night")
+	FName NightGlowParameter = TEXT("Emission");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Night")
+	float NightGlowAmount = 4.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Night")
+	TObjectPtr<UMaterialParameterCollection> CityParameters;
+
+	/** Sets the night glow (0 day .. 1 night) on every streamed building using NightGlowMaterials. */
+	void ApplyNightGlow(float Night);
+
 	/** Puts the lamp lights on the lamps nearest View (lamps within LampLightRadius, closest first). */
 	void UpdateLampLights(const FVector& View);
 
@@ -791,6 +811,10 @@ private:
 	TObjectPtr<UInstancedStaticMeshComponent> Trains;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USpotLightComponent>> LampLights;
+	/** The dynamic copy of each NightGlowMaterials entry, shared by every streamed building that uses it. */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInstanceDynamic>> NightGlows;
+	float LastNight = 1.f;
 	/** One per SkyCars entry. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> SkyCarParts;

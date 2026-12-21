@@ -9,6 +9,9 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialParameterCollection.h"
 
 AKCCityStreamer::AKCCityStreamer()
 {
@@ -132,6 +135,15 @@ void AKCCityStreamer::Tick(float DeltaTime)
 	UpdateAround(View, Speed, TilesPerFrame);
 	UpdateTrains(View, GetWorld()->GetTimeSeconds());
 	UpdateSkyTraffic(View, GetWorld()->GetTimeSeconds());
+	if (CityParameters)
+	{
+		// Pack windows follow the day-night actor's "Night" (only touched when it actually changes).
+		const float Night = UKismetMaterialLibrary::GetScalarParameterValue(this, CityParameters, TEXT("Night"));
+		if (!FMath::IsNearlyEqual(Night, LastNight, 0.005f))
+		{
+			ApplyNightGlow(Night);
+		}
+	}
 	// Lamps change only as the player walks; a few times a second is plenty.
 	LampLightTimer -= DeltaTime;
 	if (LampLightTimer <= 0.f)
@@ -2152,8 +2164,36 @@ UHierarchicalInstancedStaticMeshComponent* AKCCityStreamer::TakeComponent(UStati
 		Part->SetStaticMesh(Mesh);
 		Part->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		// Window materials that should light at night get the city's shared dynamic copy (kept when pooled).
+		const TArray<FStaticMaterial>& Slots = Mesh->GetStaticMaterials();
+		for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+		{
+			UMaterialInterface* Material = Slots[Slot].MaterialInterface;
+			if (Material && NightGlowMaterials.Contains(Material))
+			{
+				TObjectPtr<UMaterialInstanceDynamic>& Glow = NightGlows.FindOrAdd(Material);
+				if (!Glow)
+				{
+					Glow = UMaterialInstanceDynamic::Create(Material, this);
+					Glow->SetScalarParameterValue(NightGlowParameter, NightGlowAmount * LastNight);
+				}
+				Part->SetMaterial(Slot, Glow);
+			}
+		}
 		Part->RegisterComponent();
 	}
 	InUse.Add(Part);
 	return Part;
+}
+
+void AKCCityStreamer::ApplyNightGlow(float Night)
+{
+	LastNight = Night;
+	for (const TPair<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInstanceDynamic>>& Pair : NightGlows)
+	{
+		if (Pair.Value)
+		{
+			Pair.Value->SetScalarParameterValue(NightGlowParameter, NightGlowAmount * Night);
+		}
+	}
 }

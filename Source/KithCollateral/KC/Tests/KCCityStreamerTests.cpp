@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "KC/KCCityBlockout.h"
 #include "KC/KCCityStreamer.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -1302,6 +1303,60 @@ bool FKCStreamerAirTrafficTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("largest pad-car step per frame %.0f cm"), Worst));
 	TestTrue(TEXT("pad cars move smoothly"), Worst < 300.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerNightGlowTest, "KithCollateral.Streamer.NightGlow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerNightGlowTest::RunTest(const FString& Parameters)
+{
+	// Buildings whose material has a known scalar (the KC facade's GlowIntensity) stand in for the pack towers.
+	UStaticMesh* Tower = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/KC/Meshes/SM_KC_Box_Concrete.SM_KC_Box_Concrete"));
+	if (!TestNotNull(TEXT("test building mesh"), Tower))
+	{
+		return false;
+	}
+	UMaterialInterface* Windows = Tower->GetMaterial(0);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;	// rail has its own test
+	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
+	Streamer->LoadRadius = 120000.f;
+	Streamer->Zoning.TerraceShare = Streamer->Zoning.UpperShare = 0.f;
+	Streamer->Buildings = { Tower };
+	Streamer->NightGlowMaterials = { Windows };
+	Streamer->NightGlowParameter = TEXT("GlowIntensity");
+	Streamer->NightGlowAmount = 4.f;
+	World->BeginPlay();
+	Streamer->UpdateAround(FVector(50000.f, 50000.f, 0.f), 0.f, 0);
+	Streamer->ApplyNightGlow(0.25f);
+
+	int32 Towers = 0, Glowing = 0, Shared = 0;
+	UMaterialInterface* First = nullptr;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		if (!Part || Part->GetStaticMesh() != Tower || Part->GetInstanceCount() == 0)
+		{
+			continue;
+		}
+		++Towers;
+		UMaterialInstanceDynamic* Glow = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+		float Value = -1.f;
+		Glowing += Glow && Glow->GetScalarParameterValue(TEXT("GlowIntensity"), Value) && FMath::IsNearlyEqual(Value, 1.f, 0.001f);
+		First = First ? First : Part->GetMaterial(0);
+		Shared += Part->GetMaterial(0) == First;
+	}
+	AddInfo(FString::Printf(TEXT("tower components %d, glowing at the night value %d, sharing one material %d"), Towers, Glowing, Shared));
+	TestTrue(TEXT("towers were built"), Towers > 0);
+	TestEqual(TEXT("every tower's windows follow the night value (4 x 0.25)"), Glowing, Towers);
+	TestEqual(TEXT("one dynamic material shared by all"), Shared, Towers);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
 	return true;
 }
 
