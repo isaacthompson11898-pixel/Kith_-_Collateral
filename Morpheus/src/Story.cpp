@@ -77,6 +77,19 @@ struct ArcBuilder {
     StoryArc& arc;
     const Bounty& b;
     const Persona& mark;
+    StoryCast* cast = nullptr;
+
+    /** Give this NPC a part, if their level has room under story_cast_per_level (or they already hold one). */
+    bool Join(PersonaId id, bool force = false) {
+        if (!cast) return true;
+        const Persona* p = w.P(id);
+        if (!p) return false;
+        if (cast->Holds(id)) return true;
+        std::set<PersonaId>& level = cast->cast[p->district];
+        if (!force && int(level.size()) >= w.tuning.story_cast_per_level) return false;
+        level.insert(id);
+        return true;
+    }
 
     int Add(Beat beat, Role role, PersonaId speaker, const std::string& kind, const std::string& stance) {
         StoryNode n;
@@ -86,6 +99,8 @@ struct ArcBuilder {
         n.speaker = speaker;
         n.stance = stance;
         n.line.kind = kind;
+        n.line.stance = stance;
+        n.line.templated = IsTemplatedKind(kind);
         // The premise as this speaker can say it: the mark is "you", the mark's people say {victim}.
         std::string premise = arc.premise;
         const std::string who = role == Role::Mark ? "the speaker" : role == Role::Kin ? "{victim}" : "{mark}";
@@ -157,7 +172,18 @@ const char* ThemeQuestion(Theme t) {
     }
 }
 
-StoryArc BuildArc(const Simulation& sim, BountyId id) {
+bool StoryCast::Holds(PersonaId id) const {
+    for (const auto& [d, ids] : cast)
+        if (ids.count(id)) return true;
+    return false;
+}
+
+size_t StoryCast::Count(District d) const {
+    const auto it = cast.find(d);
+    return it == cast.end() ? 0 : it->second.size();
+}
+
+StoryArc BuildArc(const Simulation& sim, BountyId id, StoryCast* cast) {
     const World& w = sim.GetWorld();
     StoryArc arc;
     if (id < 0 || id >= BountyId(w.bounties.size())) return arc;
@@ -168,12 +194,14 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
     arc.theme = ThemeOf(w, b);
     const std::string offence = b.offence.empty() ? std::string("a crime") : b.offence;
     arc.premise = "There is a Ledger contract on {mark} for " + offence + ".";
-    ArcBuilder A{sim, w, arc, b, mark};
+    ArcBuilder A{sim, w, arc, b, mark, cast};
+    A.Join(b.mark, true);  // the mark is the story: always in it
+    if (cast) ++cast->arcs[mark.district];
 
     // --- Hook: the requester asks (only when a person, not the Ledger, posted it) ------------------
     int hook = -1;
     const PersonaId requester = b.requesterPersona;
-    const bool hasRequester = requester != b.mark && Speakable(w, requester);
+    const bool hasRequester = requester != b.mark && Speakable(w, requester) && A.Join(requester);
     if (hasRequester && b.state == BountyState::Posted) {  // an accepted contract starts at the search
         hook = A.Add(Beat::Hook, Role::Requester, requester, "hook", "asks");
         LineSpec& s = A.L(hook);
@@ -195,8 +223,8 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
     std::map<int, Lead> nodeLead;  // the lead behind each witness node (and its follow-on)
     const std::vector<Lead> leads = sim.Leads(id);
     for (const Lead& lead : leads) {
-        if (witnesses.size() >= 3) break;
-        if (seen.count(lead.witness) || !Speakable(w, lead.witness)) continue;
+        if (int(witnesses.size()) >= w.tuning.story_witnesses_max) break;
+        if (seen.count(lead.witness) || !Speakable(w, lead.witness) || !A.Join(lead.witness)) continue;
         seen.insert(lead.witness);
         const Persona& p = w.personas[lead.witness];
         const DistrictState& home = w.districts[int(p.district)];
@@ -343,6 +371,7 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
         const float score = tie.kind == TieKind::Family ? 1.0f + tie.affinity : tie.affinity;
         if (score > best) { best = score; kin = other; }
     }
+    if (kin != kNone && !A.Join(kin)) kin = kNone;
     int kinKilled = -1, kinCaptured = -1;
     if (kin != kNone) {
         const bool family = mark.ties.at(kin).kind == TieKind::Family;
@@ -377,7 +406,7 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
             track.next = fallback;
             PersonaId local = kNone;
             for (const Persona& p : w.personas)
-                if (p.district == lead.where && !seen.count(p.id) && Speakable(w, p.id)) { local = p.id; break; }
+                if (p.district == lead.where && !seen.count(p.id) && Speakable(w, p.id) && A.Join(p.id)) { local = p.id; break; }
             if (local != kNone) {
                 seen.insert(local);
                 const int cold = A.Add(Beat::Search, Role::Witness, local, "witness.cold", "cold");
@@ -452,16 +481,37 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
     return arc;
 }
 
-std::vector<StoryArc> ArcsToVoice(const Simulation& sim, int unlockedLevels, size_t maxPosted) {
+std::vector<StoryArc> ArcsToVoice(const Simulation& sim, int unlockedLevels, size_t maxPosted, StoryCast* castOut) {
+    const World& w = sim.GetWorld();
+    StoryCast local;
+    StoryCast& cast = castOut ? *castOut : local;
     std::vector<StoryArc> out;
-    for (const Bounty& b : sim.GetWorld().bounties)
-        if (b.state == BountyState::Accepted) out.push_back(BuildArc(sim, b.id));
+    for (const Bounty& b : w.bounties)
+        if (b.state == BountyState::Accepted) out.push_back(BuildArc(sim, b.id, &cast));  // the one Ren is on
     size_t posted = 0;
     for (const Bounty* b : sim.Board(unlockedLevels)) {
         if (posted >= maxPosted) break;
         if (b->state != BountyState::Posted) continue;
-        out.push_back(BuildArc(sim, b->id));
+        const District level = w.personas[b->mark].district;
+        const auto arcs = cast.arcs.find(level);
+        if (arcs != cast.arcs.end() && arcs->second >= w.tuning.story_arcs_per_level) continue;
+        if (!cast.Holds(b->mark) && int(cast.Count(level)) >= w.tuning.story_cast_per_level) continue;
+        out.push_back(BuildArc(sim, b->id, &cast));
         ++posted;
+    }
+    return out;
+}
+
+std::vector<PersonaId> CrowdVoices(const Simulation& sim, int unlockedLevels, const StoryCast& cast) {
+    const World& w = sim.GetWorld();
+    std::map<District, std::vector<std::pair<int, PersonaId>>> byLevel;
+    for (const Persona& p : w.personas)
+        if (p.AtLarge() && !p.protectedCanon && int(p.district) < unlockedLevels && !cast.Holds(p.id))
+            byLevel[p.district].push_back({-sim.OpinionOfRen(p.id).rumoursHeard, p.id});
+    std::vector<PersonaId> out;
+    for (auto& [level, people] : byLevel) {
+        std::sort(people.begin(), people.end());
+        for (size_t i = 0; i < people.size() && int(i) < w.tuning.crowd_voices_per_level; ++i) out.push_back(people[i].second);
     }
     return out;
 }

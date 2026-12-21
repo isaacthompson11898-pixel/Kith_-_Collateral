@@ -65,6 +65,28 @@ People outside any story get **crowd barks**: idle talk, a hunter passing, recog
 
 **Named cast never get generated lines.** They are authored only, and are left out of every arc and crowd list.
 
+**How many NPCs get a story is a tuning knob.** Each part in a story (mark, requester, witness, kin, the local on a cold trail) costs generated lines and sim attention. So each level has a budget, in `Tuning.h`, which mirrors `DA_Tuning`:
+
+| Key | Default | What it caps |
+|---|---|---|
+| `story_arcs_per_level` | 2 | Contracts per level (the mark's level) that run as full branching stories. The rest stay plain board entries. |
+| `story_cast_per_level` | 10 | NPCs per level who can hold a story part at once, counted on their own level. |
+| `story_witnesses_max` | 3 | Witnesses one story asks. |
+| `crowd_voices_per_level` | 4 | NPCs per level outside any story who get generated barks. |
+
+The accepted contract always gets its story, and its mark always holds a part. Every other part is given out in priority order (the accepted contract, then the board) while the level has room. A witness, kin or local who doesn't fit is left out, and a requester who doesn't fit gets no hook or aftermath. `StoryCast` records who holds a part. Crowd barks only go to people who don't.
+
+To get more emergent narratives on stronger hardware, raise these values. In the test world, moving from a cast of 2 and 1 story per level to 30 and 4 took it from 6 parts in 3 stories to 44 parts in 9 stories.
+
+**Some slots are authored, not generated** (`IsTemplatedKind`, from review 2 change 5): `bark.spots_ren`, `mark.spotted` and `requester.*`. They use `TemplateLines` (DRAFT) and are never sent to the model. Every other slot falls back to `TemplateLines` when no generated line passes.
+
+**Lines must fit their stance** (`FitsStance`, reject `wrong_stance`). These are cheap word checks:
+- a `begs` line pleads, and doesn't call Ren a dog;
+- a `relieved` line isn't in chains;
+- an `unsure` line hedges and a `tells` line doesn't;
+- a `stale` line says it was a while ago;
+- `refuses` and `cold` lines say no.
+
 ## 1. The one rule
 
 **The simulation decides; the model only phrases.**
@@ -534,3 +556,17 @@ The tier advice from review 2 stands:
 | High | 4B Q8, or an 8B to try |
 
 Drop 1.7B Q4_K_M.
+
+## 17. Fourth run: authored weak slots, stance checks, story budget (2026-12-21)
+
+This run uses the same worlds as before, with the default story budget: 2 stories and 10 story NPCs per level, and 4 crowd voices per level. The weak slots (`bark.spots_ren`, `mark.spotted`, `requester.*`) are now authored. That cut the model's work by about 30%: 31 → 21 and 40 → 28 requests. Every slot now has a line, generated or authored. Storyboards are `data/voice_runs/story4_*`.
+
+| Model | Pass | Slots on the fallback template | Requests | Time per request |
+|---|---|---|---|---|
+| Qwen3-1.7B Q8_0 | 59–64 % | 10–18 % | 21 / 28 | 5.4–5.6 s |
+| Qwen3-4B Q4_K_M | 67–69 % | 14–19 % | 21 / 28 | 13.6–14.0 s |
+
+What the results show:
+- **Stance check:** the new check (`wrong_stance`) caught 4–5 lines per run that the other checks passed, for example a "begs" mark who doesn't plead.
+- **Fallback rate:** it reads a little higher than in section 16. The easy slots are now authored, so the rate is measured only over the harder ones that remain.
+- **Pass and fallback rates are not quality scores.** For example, the 1.7B's lines can get past every check and still be flat. The next real gauge is a human S/W/X label set.

@@ -242,6 +242,7 @@ std::vector<LineSpec> CrowdBarks(const Simulation& sim, PersonaId id) {
     spots.situation = "A Ledger bounty hunter the speaker doesn't know walks past.";
     spots.intent = "React in a few words to a hunter passing by: wary, scornful or afraid.";
     spots.maxWords = 12;
+    spots.templated = IsTemplatedKind(spots.kind);
     out.push_back(spots);
 
     if (KnowsRensFace(w, *p)) {
@@ -317,6 +318,102 @@ const std::vector<std::string>& Examples(const std::string& kind) {
     static const std::vector<std::string> none;
     const auto it = table.find(kind);
     return it == table.end() ? none : it->second;
+}
+
+bool IsTemplatedKind(const std::string& kind) {
+    // The second review rated these the flattest: a passer-by's mutter, a mark bolting, the requester's
+    // reaction. Authored lines do them better and cost nothing. A model profile may lift this later.
+    static const std::set<std::string> kinds = {"bark.spots_ren", "mark.spotted", "requester.captured", "requester.killed",
+                                                "requester.released"};
+    return kinds.count(kind) > 0;
+}
+
+std::vector<std::string> TemplateLines(const LineSpec& spec) {
+    // DRAFT for Isaac. Keyed "kind/stance" first, then "kind". Same style guide as the examples.
+    static const std::map<std::string, std::vector<std::string>> table = {
+        {"bark.spots_ren", {"Hunter. Eyes down.", "Ledger's dog. Keep walking.", "Somebody's getting collected tonight.",
+                            "Don't look. He's working."}},
+        {"mark.spotted", {"No. Not me. Not today!", "Hunter! Move!", "Out of my way!", "They sent a hunter? Run!"}},
+        {"requester.captured", {"Alive. Good. Let the Ledger have {mark}.", "So {mark} answers for it. That's all I wanted.",
+                                "You got {mark}? Then I can sleep."}},
+        {"requester.killed/shaken", {"Dead? I wanted {mark} to answer for it, not this.", "I didn't ask for a body, hunter."}},
+        {"requester.killed/cold", {"{mark}'s done, then. Good.", "That settles it. Don't expect me to mourn."}},
+        {"requester.killed", {"It's done, then. I won't cry for {mark}."}},
+        {"requester.released", {"You let {mark} walk for money? I won't forget that.", "I paid for a hunter, not a bargain."}},
+        {"witness.tells", {"Try {where}. That's where {mark} went."}},
+        {"witness.unsure", {"I think {where}. Don't hold me to it."}},
+        {"witness.stale", {"{mark} was on {where}, but that was days back."}},
+        {"witness.cold", {"Never seen {mark} round here."}},
+        {"witness.refuses", {"I don't sell out {mark}. Move on, hunter.", "Not {mark}. Ask someone else."}},
+        {"witness.trade", {"Bring {good} and I'll tell you where {mark} went."}},
+        {"mark.cornered/defiant", {"Whatever they pay you, it's not enough to be their dog."}},
+        {"mark.cornered/begs", {"Please. Let me go. I'll never come back here."}},
+        {"mark.cornered", {"All right. You've got me."}},
+        {"mark.bargain", {"{bribe}. All I've got. Tell them I got away."}},
+        {"mark.captured", {"Fine. Walk me to the lift."}},
+        {"mark.released", {"Gone. You never saw me."}},
+        {"kin.killed", {"You don't remember {victim}. I do."}},
+        {"kin.captured", {"Bring {victim} back, Vale. Please."}},
+        {"hook", {"You want work? {mark}. Find them before they're gone."}},
+    };
+    std::vector<std::string> out;
+    for (const std::string& key : {spec.kind + "/" + spec.stance, spec.kind}) {
+        const auto it = table.find(key);
+        if (it == table.end()) continue;
+        for (const std::string& t : it->second) {
+            bool fits = true;
+            std::set<std::string> used;
+            for (size_t b = t.find('{'); b != std::string::npos && fits; b = t.find('{', b + 1)) {
+                const std::string f = t.substr(b, t.find('}', b) - b + 1);
+                fits = spec.allowed.count(f) > 0;
+                used.insert(f);
+            }
+            for (const auto& r : spec.required) fits = fits && used.count(r);
+            if (fits) out.push_back(t);
+        }
+        if (!out.empty()) break;
+    }
+    return out;
+}
+
+bool FitsStance(const LineSpec& spec, const std::string& raw) {
+    struct Rule { std::vector<const char*> any, none; };
+    static const std::map<std::string, Rule> rules = {
+        {"begs", {{"please", "let me", "beg", "mercy", "need", "don't", "have to", "spare", "i'll", "family", "kids"},
+                  {"dog", "make me", "try it", "come on then"}}},
+        {"defiant", {{}, {"please", "beg", "mercy", "sorry"}}},
+        {"bitter", {{}, {"please", "beg", "mercy"}}},
+        {"resigned", {{}, {"i'm free", "thank", "thanks"}}},
+        {"relieved", {{}, {"got me", "has me", "have me", "taken", "caught", "done for", "it's over", "the lift", "chains", "a lie"}}},
+        {"refuses", {{"n't", "not", "no", "nothing", "never", "won't", "own"}, {"saw", "went", "heading", "last seen"}}},
+        {"cold", {{"n't", "not", "no", "never", "nobody", "nothing"}, {}}},
+        {"unsure", {{"think", "maybe", "might", "not sure", "could", "reckon", "guess", "perhaps", "light", "hold me"}, {}}},
+        {"stale", {{"days", "ago", "back", "while", "last", "old", "since", "long"}, {}}},
+        {"tells", {{}, {"maybe", "might", "not sure", "i think", "perhaps", "i guess"}}},
+        {"trade", {{"if", "bring", "first", "then", "when", "trade", "deal", "fix", "for"}, {}}},
+        {"vengeful", {{}, {"thank", "grateful", "fair", "deserved"}}},
+        {"grieving", {{}, {"thank", "good riddance", "deserved"}}},
+    };
+    const auto it = rules.find(spec.stance);
+    if (it == rules.end()) return true;
+    // Words only: fill-ins out, punctuation to spaces (apostrophes kept), padded so " no " never matches "nobody".
+    std::string t = " ";
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] == '{') { i = raw.find('}', i); if (i == std::string::npos) break; t += " X "; continue; }
+        const unsigned char ch = static_cast<unsigned char>(raw[i]);
+        t += std::isalpha(ch) || ch == '\'' ? char(std::tolower(ch)) : ' ';
+    }
+    t += " ";
+    auto has = [&](const char* phrase) {
+        const std::string ph = phrase;
+        if (ph == "n't") return t.find("n't ") != std::string::npos;
+        return t.find(" " + ph + " ") != std::string::npos;
+    };
+    bool any = it->second.any.empty();
+    for (const char* a : it->second.any) any = any || has(a);
+    for (const char* n : it->second.none)
+        if (has(n)) return false;
+    return any;
 }
 
 std::string JsonEscape(const std::string& s) {
@@ -474,7 +571,7 @@ std::vector<std::string> ParseLines(const std::string& reply, bool* ok) {
 const char* ToString(LineReject r) {
     static const char* n[] = {"ok", "empty", "too_long", "too_many_sentences", "no_ending", "has_number", "unknown_name",
                               "missing_fill", "unknown_fill", "contradiction", "role_slip", "cliche", "world_error",
-                              "meta", "wrong_script", "copied", "wrong_pronoun", "bad_punctuation"};
+                              "meta", "wrong_script", "copied", "wrong_pronoun", "bad_punctuation", "wrong_stance"};
     return n[int(r)];
 }
 
@@ -618,6 +715,7 @@ LineReject CheckLine(const SpeakerCard& c, const LineSpec& spec, const std::stri
     if (sentences > 2) return LineReject::TooManySentences;
     const auto last = line.find_last_not_of(" \t\"')");
     if (last == std::string::npos || std::string(".!?").find(line[last]) == std::string::npos) return LineReject::NoEnding;
+    if (!FitsStance(spec, line)) return LineReject::WrongStance;
     return LineReject::None;
 }
 

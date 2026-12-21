@@ -13,6 +13,7 @@
 // The model only writes the line for a node, pushing towards the branches the sim already built.
 #include "morpheus/Voice.h"
 
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -62,10 +63,26 @@ struct StoryArc {
     int entry = 0;                 // where the player meets the story: the hook, else the first witness
 };
 
-/** The story of one contract. Protected cast never speak in a generated node. */
-StoryArc BuildArc(const Simulation& sim, BountyId id);
-/** Arcs worth voicing now: the accepted contract first, then the top posted ones Ren can see. */
-std::vector<StoryArc> ArcsToVoice(const Simulation& sim, int unlockedLevels, size_t maxPosted = 1);
+/** Who holds a part in an emergent story, by level. Capped by tuning: story_arcs_per_level stories rooted on
+ *  a level (the mark's), story_cast_per_level NPCs with a part (counted on their own level). This is the knob
+ *  that sets how much the engine generates: raise it for more emergent narratives. */
+struct StoryCast {
+    std::map<District, int> arcs;
+    std::map<District, std::set<PersonaId>> cast;
+    bool Holds(PersonaId id) const;
+    size_t Count(District d) const;
+};
+
+/** The story of one contract. Protected cast never speak in a generated node. With a cast, every NPC who takes
+ *  a part must fit under story_cast_per_level (the mark always does); witnesses, kin and locals who don't fit
+ *  are left out, and a requester who doesn't fit gets no hook or aftermath. */
+StoryArc BuildArc(const Simulation& sim, BountyId id, StoryCast* cast = nullptr);
+/** Arcs worth voicing now: the accepted contract first (always), then the top posted ones Ren can see, while
+ *  their level has room under story_arcs_per_level and story_cast_per_level. Fills `cast` if given. */
+std::vector<StoryArc> ArcsToVoice(const Simulation& sim, int unlockedLevels, size_t maxPosted = 1, StoryCast* cast = nullptr);
+/** People outside any story who get crowd barks: at most crowd_voices_per_level per unlocked level, those who
+ *  have heard most about Ren first. Never protected cast, never anyone holding a story part. */
+std::vector<PersonaId> CrowdVoices(const Simulation& sim, int unlockedLevels, const StoryCast& cast);
 
 struct BranchResult {
     bool ok = false;

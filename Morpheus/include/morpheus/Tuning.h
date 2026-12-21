@@ -143,7 +143,13 @@ namespace morpheus {
     /* Director */                                                                                               \
     X(int, director_offers_per_shift, 3, "Most new board entries the director surfaces per shift")              \
     X(double, director_thread_boost, 0.6, "Score bonus for continuing a storyline already on the board")         \
-    X(double, director_tension_decay, 0.85, "Tension kept each shift")
+    X(double, director_tension_decay, 0.85, "Tension kept each shift")                                          \
+    /* Emergent stories (VOICE.md section 0): how many NPCs a level can give a story part to at once. Every    \
+       part costs generated lines and sim attention, so these set the engine's load. Raise for more stories. */ \
+    X(int, story_arcs_per_level, 2, "Contracts per level (the mark's) that run as full branching stories; the rest stay plain board entries") \
+    X(int, story_cast_per_level, 10, "NPCs per level who can hold a part in an emergent story at once: mark, requester, witnesses, kin, locals") \
+    X(int, story_witnesses_max, 3, "Most witnesses one story asks")                                             \
+    X(int, crowd_voices_per_level, 4, "NPCs per level outside any story who get generated barks")
 
 struct Tuning {
 #define MORPHEUS_DECLARE(type, name, def, doc) type name = def;

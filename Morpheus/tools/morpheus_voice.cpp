@@ -71,26 +71,20 @@ struct Job {
 struct Plan {
     std::vector<StoryArc> arcs;
     std::vector<Job> jobs;
+    StoryCast cast;
 };
 
 Plan Build(const Simulation& sim, const Args& a) {
     Plan p;
-    p.arcs = ArcsToVoice(sim, a.levels, a.posted);
-    std::set<PersonaId> inStory;
+    p.arcs = ArcsToVoice(sim, a.levels, a.posted, &p.cast);
     for (size_t i = 0; i < p.arcs.size(); ++i)
-        for (const StoryNode& n : p.arcs[i].nodes) {
-            inStory.insert(n.speaker);
+        for (const StoryNode& n : p.arcs[i].nodes)
             p.jobs.push_back({"arc" + std::to_string(p.arcs[i].bounty) + ":" + std::to_string(n.id), n.speaker, n.line, int(i), n.id});
-        }
-    // Crowd: people outside the stories, on unlocked levels, those who've heard of Ren first.
-    std::vector<std::pair<int, PersonaId>> crowd;
-    for (const Persona& q : sim.GetWorld().personas)
-        if (q.AtLarge() && !q.protectedCanon && !inStory.count(q.id) && int(q.district) < a.levels)
-            crowd.push_back({-sim.OpinionOfRen(q.id).rumoursHeard, q.id});
-    std::sort(crowd.begin(), crowd.end());
+    // Crowd: people outside the stories, capped per level by tuning (crowd_voices_per_level), and in total by --crowd.
+    const std::vector<PersonaId> crowd = CrowdVoices(sim, a.levels, p.cast);
     for (size_t i = 0; i < crowd.size() && i < a.crowd; ++i)
-        for (const LineSpec& s : CrowdBarks(sim, crowd[i].second))
-            p.jobs.push_back({"bark:" + std::to_string(crowd[i].second) + ":" + s.kind, crowd[i].second, s, -1, -1});
+        for (const LineSpec& s : CrowdBarks(sim, crowd[i]))
+            p.jobs.push_back({"bark:" + std::to_string(crowd[i]) + ":" + s.kind, crowd[i], s, -1, -1});
     return p;
 }
 
@@ -98,7 +92,10 @@ int Emit(const Simulation& sim, const Args& a) {
     std::ofstream out(a.emit);
     if (!out) { std::fprintf(stderr, "cannot write %s\n", a.emit.c_str()); return 1; }
     const Plan p = Build(sim, a);
+    size_t sent = 0;
     for (const Job& j : p.jobs) {
+        if (j.spec.templated) continue;  // authored only: nothing to ask the model
+        ++sent;
         const SpeakerCard c = BuildSpeaker(sim, j.speaker);
         const VoicePrompt vp = BuildPrompt(c, j.spec);
         out << "{\"key\":\"" << j.key << "\",\"persona\":\"" << JsonEscape(c.name) << "\",\"kind\":\"" << j.spec.kind
@@ -106,7 +103,12 @@ int Emit(const Simulation& sim, const Args& a) {
             << ",\"seed\":" << (vp.seed % 2147483647ull) << ",\"system\":\"" << JsonEscape(vp.system) << "\",\"user\":\""
             << JsonEscape(vp.user) << "\",\"schema\":" << vp.jsonSchema << "}\n";
     }
-    std::printf("%zu requests (%zu story arcs, crowd of %zu) -> %s\n", p.jobs.size(), p.arcs.size(), a.crowd, a.emit.c_str());
+    std::map<District, size_t> perLevel;
+    for (const auto& [d, ids] : p.cast.cast) perLevel[d] = ids.size();
+    std::printf("%zu requests, %zu authored slots (%zu story arcs, crowd of %zu) -> %s\n", sent, p.jobs.size() - sent, p.arcs.size(),
+                std::min(a.crowd, CrowdVoices(sim, a.levels, p.cast).size()), a.emit.c_str());
+    for (const auto& [d, n] : perLevel)
+        std::printf("  story cast on %s: %zu of %d\n", ToString(d), n, sim.GetWorld().tuning.story_cast_per_level);
     return 0;
 }
 
@@ -201,13 +203,22 @@ int Check(const Simulation& sim, const Args& a) {
             both("Intent: " + RenderLine(n.line.intent, n.line.fills) + "\n\n");
             const std::string key = "arc" + std::to_string(arc.bounty) + ":" + std::to_string(n.id);
             int shown = 0;
+            if (n.line.templated) {
+                for (const std::string& t : TemplateLines(n.line))
+                    if (shown++ < 2) both("- (authored) \"" + RenderLine(t, n.line.fills) + "\"\n");
+                shown = std::max(shown, 1);
+            }
             for (const auto& [l, r] : got[key].lines) {
                 if (r == LineReject::None) {
                     if (shown++ < 2) both("- \"" + RenderLine(l, n.line.fills) + "\"\n");
                     else std::printf("  (spare) %s\n", RenderLine(l, n.line.fills).c_str());
                 } else std::printf("  [%s] %s\n", ToString(r), l.c_str());
             }
-            if (shown == 0) both("- (template: no generated line passed)\n");
+            if (shown == 0) {
+                const auto t = TemplateLines(n.line);
+                both(t.empty() ? std::string("- (no line: needs an authored template)\n")
+                               : "- (template, nothing passed) \"" + RenderLine(t.front(), n.line.fills) + "\"\n");
+            }
             for (const Branch& br : n.branches) {
                 std::snprintf(buf, sizeof buf, "  -> [%s] %s%s\n", ToString(br.activity), br.label.c_str(),
                               br.next >= 0 ? (" (node " + std::to_string(br.next) + ")").c_str() : " (ends)");
@@ -219,13 +230,16 @@ int Check(const Simulation& sim, const Args& a) {
     both("\n## Crowd barks\n\n");
     PersonaId last = kNone;
     for (const Job& j : p.jobs) {
-        if (j.arc >= 0 || !got.count(j.key)) continue;
+        if (j.arc >= 0 || (!got.count(j.key) && !j.spec.templated)) continue;
         const SpeakerCard c = BuildSpeaker(sim, j.speaker);
         if (j.speaker != last) {
             both("**" + c.name + "** (" + c.pronouns + ", " + c.job + ", " + c.level + "; " + c.mood + ")\n\n");
             last = j.speaker;
         }
         int shown = 0;
+        if (j.spec.templated)
+            for (const std::string& t : TemplateLines(j.spec))
+                if (shown++ < 2) both("- " + j.spec.kind + ": (authored) \"" + RenderLine(t, j.spec.fills) + "\"\n");
         for (const auto& [l, r] : got[j.key].lines) {
             if (r == LineReject::None) { if (shown++ < 2) both("- " + j.spec.kind + ": \"" + RenderLine(l, j.spec.fills) + "\"\n"); }
             else std::printf("  [%s] %s\n", ToString(r), l.c_str());

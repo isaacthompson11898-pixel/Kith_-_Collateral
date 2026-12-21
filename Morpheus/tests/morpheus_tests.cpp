@@ -731,6 +731,98 @@ TEST(Voice_PronounsAndPunctuation) {
     CHECK(CheckLine(c, s, "Try {where}, {mark}.", names) == LineReject::RoleSlip);
 }
 
+TEST(Voice_WeakSlotsAreAuthoredAndEveryNodeHasAFallback) {
+    BountyId id = kNone;
+    Simulation sim = VoiceWorld(3, &id);
+    int authored = 0;
+    for (const StoryArc& arc : ArcsToVoice(sim, 5, 3))
+        for (const StoryNode& n : arc.nodes) {
+            CHECK(n.line.stance == n.stance);
+            CHECK(n.line.templated == IsTemplatedKind(n.line.kind));
+            const auto t = TemplateLines(n.line);
+            CHECK(!t.empty());  // a templated slot has its lines; any other slot has a fallback
+            if (t.empty()) std::printf("    no template for %s/%s\n", n.line.kind.c_str(), n.line.stance.c_str());
+            for (const std::string& line : t)
+                for (const auto& r : n.line.required) CHECK(line.find(r) != std::string::npos);
+            authored += n.line.templated;
+        }
+    for (const LineSpec& s : CrowdBarks(sim, 5)) {
+        CHECK(s.templated == (s.kind == "bark.spots_ren"));
+        if (s.templated) CHECK(!TemplateLines(s).empty());
+    }
+    CHECK(authored > 0);
+}
+
+TEST(Voice_LinesMustFitTheirStance) {
+    LineSpec s;
+    s.stance = "begs";
+    CHECK(FitsStance(s, "Please. My kids need me."));
+    CHECK(!FitsStance(s, "You've got me, but I'm not their dog."));
+    s.stance = "relieved";
+    CHECK(FitsStance(s, "Gone. You never saw me."));
+    CHECK(!FitsStance(s, "The Ledger's got me now."));
+    s.stance = "unsure";
+    CHECK(FitsStance(s, "Maybe {where}. Light was bad."));
+    CHECK(!FitsStance(s, "{mark} went to {where}."));
+    s.stance = "tells";
+    CHECK(!FitsStance(s, "{mark} might be on {where}."));
+    s.stance = "refuses";
+    CHECK(FitsStance(s, "I won't help you find {mark}."));
+    CHECK(!FitsStance(s, "Fine, {mark} went that way, I saw it."));
+    s.stance = "cold";
+    CHECK(FitsStance(s, "Nobody's seen {mark} here. Never."));
+    s.stance = "whatever";
+    CHECK(FitsStance(s, "Anything goes."));
+    // CheckLine applies it last.
+    SpeakerCard c;
+    c.name = "Tam Orrin";
+    c.level = "Foundation";
+    LineSpec m;
+    m.kind = "mark.cornered";
+    m.stance = "begs";
+    m.listener = Listener::Ren;
+    m.maxWords = 16;
+    NameIndex names;
+    CHECK(CheckLine(c, m, "You'll never take me alive, hunter.", names) == LineReject::WrongStance);
+    CHECK(CheckLine(c, m, "Please, hunter. My family needs me.", names) == LineReject::None);
+}
+
+TEST(Story_CastPerLevelIsATuningKnob) {
+    // Few story parts per level means fewer NPCs with emergent stories, and fewer lines to generate.
+    auto run = [](int castPerLevel, int arcsPerLevel, size_t* arcsOut) {
+        Tuning t;
+        t.story_cast_per_level = castPerLevel;
+        t.story_arcs_per_level = arcsPerLevel;
+        Simulation sim(5, t);
+        sim.AdvanceDays(25);
+        for (const Bounty* b : sim.Board(2))
+            if (sim.Accept(b->id)) break;
+        StoryCast cast;
+        const auto arcs = ArcsToVoice(sim, 5, 10, &cast);
+        *arcsOut = arcs.size();
+        size_t parts = 0;
+        for (const auto& [d, ids] : cast.cast) {
+            // A mark always holds their part, so a level can exceed the cap by its marks only.
+            size_t marks = 0;
+            for (const StoryArc& a : arcs) marks += sim.GetWorld().personas[sim.GetWorld().bounties[a.bounty].mark].district == d;
+            CHECK(ids.size() <= size_t(castPerLevel) + marks);
+            parts += ids.size();
+        }
+        for (const auto& [d, n] : cast.arcs) CHECK(n <= std::max(arcsPerLevel, 1));
+        for (const StoryArc& a : arcs)
+            for (const StoryNode& n : a.nodes) CHECK(cast.Holds(n.speaker));
+        for (PersonaId p : CrowdVoices(sim, 5, cast)) CHECK(!cast.Holds(p));
+        return parts;
+    };
+    size_t fewArcs = 0, manyArcs = 0;
+    const size_t few = run(2, 1, &fewArcs);
+    const size_t many = run(30, 4, &manyArcs);
+    CHECK(few < many);
+    CHECK(fewArcs <= manyArcs);
+    std::printf("    (cast 2/level, 1 story/level: %zu parts in %zu stories; cast 30, 4 stories: %zu parts in %zu stories)\n", few,
+                fewArcs, many, manyArcs);
+}
+
 TEST(Story_WitnessSaysWhatTheLeadsSay) {
     int witnesses = 0;
     for (uint64_t seed = 1; seed <= 8; ++seed) {

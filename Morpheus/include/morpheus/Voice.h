@@ -54,6 +54,8 @@ const char* ToString(Listener l);
 
 struct LineSpec {
     std::string kind;          // "witness.tells", "mark.cornered", "bark.idle"... picks the approved examples
+    std::string stance;        // the sim's choice for this line ("begs", "unsure"...); checked by CheckLine
+    bool templated = false;    // authored lines only (TemplateLines): never sent to the model
     Listener listener = Listener::Ren;
     bool knowsRen = true;      // false: the speaker sees an unnamed hunter, and Ren's name is not allowed
     std::string situation;     // where the speaker is in the story, in plain words
@@ -91,6 +93,14 @@ VoicePrompt BuildPrompt(const SpeakerCard& speaker, const LineSpec& spec);
 
 /** Draft approved lines per kind, used as few-shot examples. DRAFT: Isaac signs these off. */
 const std::vector<std::string>& Examples(const std::string& kind);
+/** Kinds the model does badly enough that they are authored only (VOICE_REVIEW_2 change 5). */
+bool IsTemplatedKind(const std::string& kind);
+/** Authored lines for a spec, by kind and stance, keeping only those whose fill-ins the spec has (DRAFT for
+ *  Isaac). Used for templated kinds, and as the fallback when no generated line passes. */
+std::vector<std::string> TemplateLines(const LineSpec& spec);
+/** Does the line do what its stance says? Cheap word checks: a "begs" line pleads, a "relieved" line isn't
+ *  in chains, an "unsure" one hedges. True when the stance has no check. */
+bool FitsStance(const LineSpec& spec, const std::string& line);
 
 // ---------------------------------------------------------------------------------------------
 // Checking what came back
@@ -101,7 +111,7 @@ std::vector<std::string> ParseLines(const std::string& reply, bool* ok = nullptr
 
 enum class LineReject : uint8_t {
     None, Empty, TooLong, TooManySentences, NoEnding, HasNumber, UnknownName, MissingFill, UnknownFill,
-    Contradiction, RoleSlip, Cliche, WorldError, Meta, WrongScript, Copied, WrongPronoun, BadPunctuation
+    Contradiction, RoleSlip, Cliche, WorldError, Meta, WrongScript, Copied, WrongPronoun, BadPunctuation, WrongStance
 };
 const char* ToString(LineReject r);
 

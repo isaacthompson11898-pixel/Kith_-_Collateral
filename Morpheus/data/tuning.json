@@ -42,6 +42,7 @@
   "wage_base": 14,
   "wage_level_mult": 1.35,
   "trade_volume": 300,
+  "fetch_volume": 400,
   "trade_min_margin": 0.25,
   "hoard_greed_threshold": 0.75,
   "hunger_rise_unfed": 0.25,
@@ -123,5 +124,9 @@
   "bribe_frac": 0.6,
   "director_offers_per_shift": 3,
   "director_thread_boost": 0.6,
-  "director_tension_decay": 0.85
+  "director_tension_decay": 0.85,
+  "story_arcs_per_level": 2,
+  "story_cast_per_level": 10,
+  "story_witnesses_max": 3,
+  "crowd_voices_per_level": 4
 }
