@@ -43,7 +43,11 @@ public:
 	/** Vertical speed after one jetpack step: eases towards ClimbSpeed at Acceleration. Pure so it can be tested. */
 	static float StepJetpackZ(float VelocityZ, float ClimbSpeed, float Acceleration, float DeltaTime);
 
-	/** Jetpack: while on, thrust lifts the character towards JetpackClimbSpeed and air control is high. */
+	/** Lean of the flying body: X = pitch forward, Y = bank (degrees). Upright when hovering, nearly flat at boost
+	 *  speed (Iron Man), banked into turns. Pure so it can be tested. */
+	static FVector2D FlightLean(float HorizontalSpeed, float YawRate, float FullLeanSpeed, float MaxLean, float MaxBank);
+
+	/** Jetpack thrust (held): takes off into flight and climbs; releasing hovers. */
 	UFUNCTION(BlueprintCallable, Category = "Maneuver")
 	void StartJetpack();
 
@@ -52,6 +56,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Maneuver")
 	bool IsJetpacking() const { return bJetting; }
+
+	/** Flight mode: hovers like a flying car, WASD cruises, Space climbs, sprint boosts; crouch in the air cuts the engines. */
+	UFUNCTION(BlueprintPure, Category = "Maneuver")
+	bool IsFlying() const { return bFlying; }
+
+	UFUNCTION(BlueprintCallable, Category = "Maneuver")
+	void ExitFlight();
 
 	/** Velocity after one jet-boost step: eases towards Aim * Speed at Acceleration (gravity is ignored while boosting). Pure so it can be tested. */
 	static FVector StepJetBoost(const FVector& Velocity, const FVector& Aim, float Speed, float Acceleration, float DeltaTime);
@@ -68,10 +79,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0"))
 	float JetpackAcceleration = 4000.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0", ClampMax = "1"))
-	float JetpackAirControl = 0.8f;
+	/** Flying-car handling: WASD cruise speed, how fast it gets there, and how gently it glides to a stop. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (Units = "cm/s"))
+	float FlightCruiseSpeed = 2000.f;
 
-	/** shortcut: no fuel, no body tilt or FX; add a fuel tank, a flying pose and contrails when the jetpack is designed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0"))
+	float FlightAcceleration = 2500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0"))
+	float FlightBraking = 600.f;
+
+	/** Body lean when flying: forward at full boost speed, and the most it banks into a turn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (Units = "deg"))
+	float MaxFlightLean = 85.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (Units = "deg"))
+	float MaxFlightBank = 35.f;
+
+	/** shortcut: no fuel, flying pose is the standing anim tilted, no FX; add a fuel tank, a proper flight pose and contrails when the jetpack is designed. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (Units = "cm/s"))
 	float JetBoostSpeed = 4500.f;
 
@@ -157,6 +182,15 @@ private:
 	bool bWantsSprint = false;
 	bool bWasCrouched = false;
 	bool bJetting = false;
-	bool bWasThrusting = false;
-	float SavedAirControl = 0.f;
+	bool bFlying = false;
+	// Movement settings outside flight, restored on landing.
+	float SavedMaxFlySpeed = 0.f;
+	float SavedBrakingFlying = 0.f;
+	float SavedMaxAcceleration = 0.f;
+	// Body lean (pitch, bank) and the mesh's resting place it tilts from.
+	FVector2D Lean = FVector2D::ZeroVector;
+	FTransform MeshRest;
+	float LastYaw = 0.f;
+	void EnterFlight();
+	void UpdateLean(float DeltaTime);
 };

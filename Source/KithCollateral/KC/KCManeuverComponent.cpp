@@ -50,6 +50,10 @@ void UKCManeuverComponent::BeginPlay()
 		if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
 		{
 			BaseWalkSpeed = Movement->MaxWalkSpeed;
+			if (const USceneComponent* Mesh = Character->GetMesh())
+			{
+				MeshRest = Mesh->GetRelativeTransform();
+			}
 			Movement->GetNavAgentPropertiesRef().bCanCrouch = true;
 			Movement->MaxWalkSpeedCrouched = CrouchWalkSpeed;
 		}
@@ -107,28 +111,109 @@ void UKCManeuverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	{
 		return;
 	}
-	// Thrusting flies: no gravity, and the anim BP stands or moves instead of playing the fall pose. Letting go falls again.
+	// Thrust or boost takes off into flight. Flying mode has no gravity and keeps the anim BP on its standing / moving
+	// states instead of the fall pose; flight ends on crouch (engines cut) or when leaving the body.
 	const bool bBoosting = IsJetBoosting();
-	const bool bThrusting = bBoosting || bJetting;
-	if (bThrusting && !Movement->IsFlying())
+	if ((bJetting || bBoosting) && !bFlying)
 	{
-		Movement->SetMovementMode(MOVE_Flying);
+		EnterFlight();
 	}
-	else if (!bThrusting && bWasThrusting && Movement->IsFlying())
+	if (bFlying)
+	{
+		if (!Movement->IsFlying())
+		{
+			Movement->SetMovementMode(MOVE_Flying);
+		}
+		if (bBoosting)
+		{
+			// Fly where the camera looks, nose first; this owns the whole velocity.
+			const FRotator View = Character->GetControlRotation();
+			Movement->Velocity = StepJetBoost(Movement->Velocity, View.Vector(), JetBoostSpeed, JetBoostAcceleration, DeltaTime);
+			Character->SetActorRotation(FRotator(0.f, View.Yaw, 0.f));
+		}
+		else
+		{
+			// Climb while thrusting, otherwise hold altitude like a flying car; WASD drives the rest.
+			Movement->Velocity.Z = StepJetpackZ(Movement->Velocity.Z, bJetting ? JetpackClimbSpeed : 0.f, JetpackAcceleration, DeltaTime);
+		}
+	}
+	UpdateLean(DeltaTime);
+}
+
+FVector2D UKCManeuverComponent::FlightLean(float HorizontalSpeed, float YawRate, float FullLeanSpeed, float MaxLean, float MaxBank)
+{
+	const float Pitch = MaxLean * FMath::Clamp(HorizontalSpeed / FMath::Max(FullLeanSpeed, 1.f), 0.f, 1.f);
+	// Turning right (yaw rising) banks right (roll positive), like a car on rails or a jet.
+	const float Bank = FMath::Clamp(YawRate * 0.25f, -MaxBank, MaxBank);
+	return FVector2D(Pitch, Bank);
+}
+
+void UKCManeuverComponent::UpdateLean(float DeltaTime)
+{
+	ACharacter* Character = GetCharacter();
+	USceneComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+	if (!Mesh || DeltaTime <= 0.f)
+	{
+		return;
+	}
+	const float Yaw = Character->GetActorRotation().Yaw;
+	const float YawRate = FMath::FindDeltaAngleDegrees(LastYaw, Yaw) / DeltaTime;
+	LastYaw = Yaw;
+	const FVector2D Target = bFlying ? FlightLean(FVector2D(Character->GetVelocity()).Size(), YawRate, JetBoostSpeed, MaxFlightLean, MaxFlightBank) : FVector2D::ZeroVector;
+	const FVector2D Previous = Lean;
+	Lean = FMath::Vector2DInterpTo(Lean, Target, DeltaTime, 4.f);
+	if (Lean.IsNearlyZero(0.01f))
+	{
+		Lean = FVector2D::ZeroVector;
+		if (!Previous.IsZero())
+		{
+			Mesh->SetRelativeTransform(MeshRest);
+		}
+		return;
+	}
+	// Tilt the body about the capsule's centre: head forward when leaning, rolled into turns. Only the visible mesh
+	// tilts; the capsule and camera stay upright.
+	const FQuat Tilt = FRotator(-Lean.X, 0.f, Lean.Y).Quaternion();
+	Mesh->SetRelativeLocationAndRotation(Tilt.RotateVector(MeshRest.GetLocation()), Tilt * MeshRest.GetRotation());
+}
+
+void UKCManeuverComponent::EnterFlight()
+{
+	ACharacter* Character = GetCharacter();
+	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (bFlying || !Movement)
+	{
+		return;
+	}
+	bFlying = true;
+	if (Character->bIsCrouched)
+	{
+		Character->UnCrouch();
+	}
+	SavedMaxFlySpeed = Movement->MaxFlySpeed;
+	SavedBrakingFlying = Movement->BrakingDecelerationFlying;
+	SavedMaxAcceleration = Movement->MaxAcceleration;
+	Movement->MaxFlySpeed = FlightCruiseSpeed;
+	Movement->BrakingDecelerationFlying = FlightBraking;
+	Movement->MaxAcceleration = FlightAcceleration;
+	Movement->SetMovementMode(MOVE_Flying);
+}
+
+void UKCManeuverComponent::ExitFlight()
+{
+	ACharacter* Character = GetCharacter();
+	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (!bFlying || !Movement)
+	{
+		return;
+	}
+	bFlying = false;
+	Movement->MaxFlySpeed = SavedMaxFlySpeed;
+	Movement->BrakingDecelerationFlying = SavedBrakingFlying;
+	Movement->MaxAcceleration = SavedMaxAcceleration;
+	if (Movement->IsFlying())
 	{
 		Movement->SetMovementMode(MOVE_Falling);
-	}
-	bWasThrusting = bThrusting;
-	if (bBoosting)
-	{
-		// Fly where the camera looks, nose first; this owns the whole velocity, so gravity has no say.
-		const FRotator View = Character->GetControlRotation();
-		Movement->Velocity = StepJetBoost(Movement->Velocity, View.Vector(), JetBoostSpeed, JetBoostAcceleration, DeltaTime);
-		Character->SetActorRotation(FRotator(0.f, View.Yaw, 0.f));
-	}
-	else if (bJetting)
-	{
-		Movement->Velocity.Z = StepJetpackZ(Movement->Velocity.Z, JetpackClimbSpeed, JetpackAcceleration, DeltaTime);
 	}
 }
 
@@ -151,27 +236,12 @@ float UKCManeuverComponent::StepJetpackZ(float VelocityZ, float ClimbSpeed, floa
 
 void UKCManeuverComponent::StartJetpack()
 {
-	ACharacter* Character = GetCharacter();
-	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	if (bJetting || !Movement)
-	{
-		return;
-	}
 	bJetting = true;
-	SavedAirControl = Movement->AirControl;
-	Movement->AirControl = JetpackAirControl;
 }
 
 void UKCManeuverComponent::StopJetpack()
 {
-	ACharacter* Character = GetCharacter();
-	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	if (!bJetting || !Movement)
-	{
-		return;
-	}
 	bJetting = false;
-	Movement->AirControl = SavedAirControl;
 }
 
 void UKCManeuverComponent::HandleControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)
@@ -228,6 +298,7 @@ void UKCManeuverComponent::UnbindInput()
 	// Leaving the body (e.g. boarding a ship) must not leave it stuck sprinting or thrusting.
 	bWantsSprint = false;
 	StopJetpack();
+	ExitFlight();
 }
 
 void UKCManeuverComponent::RefreshSpeed()
@@ -249,6 +320,12 @@ void UKCManeuverComponent::ToggleCrouch()
 	ACharacter* Character = GetCharacter();
 	if (!Character)
 	{
+		return;
+	}
+	// In the air, crouch cuts the engines: drop and land.
+	if (bFlying)
+	{
+		ExitFlight();
 		return;
 	}
 	if (Character->bIsCrouched)

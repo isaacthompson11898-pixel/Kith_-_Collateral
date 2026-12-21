@@ -126,4 +126,21 @@ bool FKCJetBoostTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCFlightLeanTest, "KithCollateral.Maneuver.FlightLean",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCFlightLeanTest::RunTest(const FString& Parameters)
+{
+	const FVector2D Hover = UKCManeuverComponent::FlightLean(0.f, 0.f, 4500.f, 85.f, 35.f);
+	const FVector2D Cruise = UKCManeuverComponent::FlightLean(2000.f, 0.f, 4500.f, 85.f, 35.f);
+	const FVector2D Boost = UKCManeuverComponent::FlightLean(4500.f, 0.f, 4500.f, 85.f, 35.f);
+	TestTrue(TEXT("upright when hovering"), Hover.IsNearlyZero());
+	TestTrue(TEXT("leans into a cruise like a flying car"), Cruise.X > 25.f && Cruise.X < 50.f);
+	TestTrue(TEXT("nearly flat at boost speed, Iron Man style"), FMath::IsNearlyEqual(Boost.X, 85.0, 0.01));
+	TestTrue(TEXT("never past the lean limit"), FMath::IsNearlyEqual(UKCManeuverComponent::FlightLean(9000.f, 0.f, 4500.f, 85.f, 35.f).X, 85.0, 0.01));
+	TestTrue(TEXT("banks right into a right turn"), UKCManeuverComponent::FlightLean(2000.f, 60.f, 4500.f, 85.f, 35.f).Y > 0.f);
+	TestTrue(TEXT("bank limited"), FMath::IsNearlyEqual(UKCManeuverComponent::FlightLean(2000.f, -1000.f, 4500.f, 85.f, 35.f).Y, -35.0, 0.01));
+	return true;
+}
+
 #endif
