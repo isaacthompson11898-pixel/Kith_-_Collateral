@@ -8,6 +8,7 @@ class ADirectionalLight;
 class AExponentialHeightFog;
 class ASkyLight;
 class UDirectionalLightComponent;
+class UKCCityTuning;
 class UPostProcessComponent;
 class UMaterialParameterCollection;
 
@@ -22,6 +23,10 @@ class KITHCOLLATERAL_API AKCDayNight : public AActor
 	GENERATED_BODY()
 
 public:
+	/** The city's numbers (studio DA_Tuning rule): at BeginPlay its fields overwrite this actor's same-named settings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
+	TObjectPtr<UKCCityTuning> Tuning;
+
 	AKCDayNight();
 
 	/** Sun pitch at Hour (0-24): 0 at 6:00 rising, -90 overhead at noon, +90 straight under the city at midnight. Pure so it can be tested. */

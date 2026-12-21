@@ -6,6 +6,7 @@
 #include "KCCityStreamer.generated.h"
 
 class UHierarchicalInstancedStaticMeshComponent;
+class UKCCityTuning;
 class UInstancedStaticMeshComponent;
 class USpotLightComponent;
 class UMaterialInterface;
@@ -343,6 +344,10 @@ class KITHCOLLATERAL_API AKCCityStreamer : public AActor
 	GENERATED_BODY()
 
 public:
+	/** The city's numbers (studio DA_Tuning rule): at BeginPlay its fields overwrite this actor's same-named settings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
+	TObjectPtr<UKCCityTuning> Tuning;
+
 	AKCCityStreamer();
 
 	/** Tiles whose centre is within Radius of Location and inside Area, nearest first. Pure so it can be tested. */

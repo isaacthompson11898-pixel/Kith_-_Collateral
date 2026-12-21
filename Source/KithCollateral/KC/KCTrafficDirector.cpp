@@ -1,5 +1,7 @@
 #include "KC/KCTrafficDirector.h"
 
+#include "KC/KCCityTuning.h"
+
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -182,6 +184,10 @@ bool AKCTrafficDirector::BuildRoute(FVehicle& V, float Radius, FRandomStream& St
 void AKCTrafficDirector::BeginPlay()
 {
 	Super::BeginPlay();
+	if (Tuning)
+	{
+		Tuning->ApplyTo(this);
+	}
 	UWorld* World = GetWorld();
 
 	Area = RouteArea;

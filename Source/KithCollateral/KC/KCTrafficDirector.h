@@ -5,6 +5,7 @@
 #include "KCTrafficDirector.generated.h"
 
 class AKCShipPawn;
+class UKCCityTuning;
 
 /**
  * Ambient air traffic. At BeginPlay it collects every static mesh actor whose mesh name contains one of
@@ -20,6 +21,10 @@ class KITHCOLLATERAL_API AKCTrafficDirector : public AActor
 	GENERATED_BODY()
 
 public:
+	/** The city's numbers (studio DA_Tuning rule): at BeginPlay its fields overwrite this actor's same-named settings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tuning")
+	TObjectPtr<UKCCityTuning> Tuning;
+
 	AKCTrafficDirector();
 
 	/** Point on a closed Catmull-Rom loop through Points: segment Seg (from Points[Seg] to Points[Seg+1]) at T in [0,1]. Pure so it can be tested. */

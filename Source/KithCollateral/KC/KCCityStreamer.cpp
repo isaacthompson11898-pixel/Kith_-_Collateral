@@ -1,5 +1,7 @@
 #include "KC/KCCityStreamer.h"
 
+#include "KC/KCCityTuning.h"
+
 #include "Camera/PlayerCameraManager.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -89,6 +91,10 @@ int32 AKCCityStreamer::GetBuildingCount() const
 void AKCCityStreamer::BeginPlay()
 {
 	Super::BeginPlay();
+	if (Tuning)
+	{
+		Tuning->ApplyTo(this);
+	}
 	// Ground-level hand-built city stays as it is: no streamed lot inside a ground blockout that has buildings.
 	// Decks overhead don't exclude the ground under them (their clearance sweep caps buildings below the deck instead).
 	for (TActorIterator<AKCCityBlockout> It(GetWorld()); It; ++It)

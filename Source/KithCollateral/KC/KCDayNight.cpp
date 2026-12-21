@@ -1,5 +1,7 @@
 #include "KC/KCDayNight.h"
 
+#include "KC/KCCityTuning.h"
+
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PostProcessComponent.h"
@@ -72,6 +74,10 @@ void AKCDayNight::OnConstruction(const FTransform& Transform)
 void AKCDayNight::BeginPlay()
 {
 	Super::BeginPlay();
+	if (Tuning)
+	{
+		Tuning->ApplyTo(this);
+	}
 	FindScene();
 	if (Sun)
 	{
