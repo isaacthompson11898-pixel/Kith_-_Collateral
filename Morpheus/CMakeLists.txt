@@ -31,3 +31,8 @@ target_include_directories(morpheus_tests PRIVATE src)
 
 enable_testing()
 add_test(NAME morpheus_tests COMMAND morpheus_tests)
+
+# The text test for wards and promotion (STREAMING.md build order step 2): a scripted season.
+add_executable(morpheus_season tools/morpheus_season.cpp)
+target_link_libraries(morpheus_season morpheus)
+add_test(NAME morpheus_season COMMAND morpheus_season --quiet)

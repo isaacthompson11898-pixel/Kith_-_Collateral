@@ -425,6 +425,13 @@ CrowdMember MakeCrowdMember(const World& w, WardId ward, uint32_t slot) {
     uint64_t h = w.seed;
     for (char ch : wd->code) h = Mix(h ^ uint64_t(uint8_t(ch)));
     c.key = Mix(h ^ (uint64_t(slot) << 20) ^ 0xc0ffee);
+    // Someone promoted from this spot who is gone for good (captured, dead, fled) doesn't come back to it:
+    // a new stranger stands there. A faded one does come back, as themselves.
+    for (auto it = w.promotedFrom.find(c.key); it != w.promotedFrom.end(); it = w.promotedFrom.find(c.key)) {
+        const LifeState life = w.personas[it->second].life;
+        if (life == LifeState::AtLarge || life == LifeState::Faded) break;
+        c.key = Mix(c.key ^ 0x5eedc0de);
+    }
     Rng rng(c.key, 0xc4a1d);
     const auto mix = CrowdMix(w, ward);
     int total = 0;

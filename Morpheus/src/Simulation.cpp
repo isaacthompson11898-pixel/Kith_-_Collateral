@@ -100,7 +100,7 @@ PromoteResult Simulation::Promote(WardId wardId, uint32_t slot, Interaction why)
     --w.promotionsPool;
 
     if (known != w.promotedFrom.end()) {
-        // A faded resident, met again: the same person, memories and all.
+        // A faded resident, met again (MakeCrowdMember never hands back someone captured, dead or fled): the same person, memories and all.
         Persona& p = w.personas[known->second];
         p.life = LifeState::AtLarge;
         p.district = wd->level;

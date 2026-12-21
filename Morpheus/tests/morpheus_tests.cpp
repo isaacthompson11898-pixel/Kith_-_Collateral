@@ -1024,6 +1024,28 @@ TEST(Promotion_ForgottenResidentsFadeAndComeBack) {
     CHECK(sim.GetWorld().personas[scanned.id].memories.size() == memories + 1);
 }
 
+TEST(Promotion_TheDeadDontComeBack) {
+    // Found by the season text test: a promoted mark taken in by Ren came back to the crowd as themselves.
+    Tuning t;
+    t.promotions_per_ward_shift = 5;
+    Simulation sim(17, t);
+    WardId ward = kNone;
+    for (const Ward& wd : sim.GetWorld().wards)
+        if (wd.populated) { ward = wd.id; break; }
+    const PromoteResult first = sim.Promote(ward, 3, Interaction::Scanned);
+    CHECK(first.ok && !first.known);
+    const uint64_t key = sim.CrowdAt(ward, 3).key;
+    for (LifeState gone : {LifeState::Captured, LifeState::Dead, LifeState::Fled}) {
+        sim.MutableWorld().personas[first.id].life = gone;
+        const CrowdMember c = sim.CrowdAt(ward, 3);
+        CHECK(c.key != key && c.promoted == kNone);  // a stranger stands there now
+    }
+    const PromoteResult next = sim.Promote(ward, 3, Interaction::Questioned);
+    CHECK(next.ok && !next.known && next.id != first.id);
+    CHECK(sim.GetWorld().personas[first.id].life == LifeState::Fled);
+    CHECK(sim.CrowdAt(ward, 3).promoted == next.id);
+}
+
 TEST(Promotion_ReplaysExactly) {
     auto play = [] {
         Simulation sim(29);

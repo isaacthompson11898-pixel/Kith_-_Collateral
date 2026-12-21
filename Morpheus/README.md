@@ -13,6 +13,8 @@ build/morpheus/morpheus_tests                       # 22 tests: rules, storyline
 build/morpheus/morpheus_cli --days 120 --seed 11 --play --levels 2
 build/morpheus/morpheus_cli --profile war --days 90 # director profiles: kith (default), sandbox, war, cosy
 build/morpheus/morpheus_cli --tuning Morpheus/data/tuning.json --chronicle all
+build/morpheus/morpheus_cli --wards --days 30         # wards per level: codes, buildings, residents, promoted
+build/morpheus/morpheus_season --days 90 --levels 2  # text test: a scripted season of promotions and stories (STREAMING.md 11)
 ```
 
 `--play` adds a stand-in Ren who takes the best-paying contract on unlocked levels each day and closes it with a spread of outcomes (alive, dead, escaped, bribed). That makes consequences show up in the chronicle: grudges, rumours, standing. The output covers the chronicle, the state of each level, the factions, the longest storylines, the board, what each level thinks of Ren, and why candidates were refused.

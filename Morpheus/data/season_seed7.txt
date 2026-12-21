@@ -1,0 +1,382 @@
+Season: seed 7, 90 days, 2 levels, 12 populated wards, 153 crowd-only wards on the route
+Budgets: 1 per ward per shift, pool 12 (+4/day), fade after 10 days
+Day 1: the Core, Lower Mine Works [FND-Q0-MINE_WORKS-LOW]
+  promoted: miner, no record -> Ari Ivelmar (labourer, FND-Q0-MINE_WORKS-LOW) (scanned)
+  promoted: miner, no record -> Eno Harik (labourer, FND-Q0-MINE_WORKS-LOW) (scanned)
+  took contract 0 on Lusa Harby
+    story: revenge, 10 nodes, witnesses 3 (0 known, 0 known in leads), promoted people in it 0
+Day 2: Ward 1 North, Housing Stack [FND-Q1-N-HOUSING_STACK-MID]
+  promoted: resident, no record -> Cato Sallby (clerk, FND-Q1-N-HOUSING_STACK-MID) (helped)
+  promoted: resident, no record -> Rhea Veymar (labourer, FND-Q1-N-HOUSING_STACK-MID) (helped)
+  closed contract 0: captured alive, paid 400
+Day 3: the Core, Lower Bunker [UND-Q0-BUNKER-LOW]
+  promoted: bunker hand, no record -> Gil Corett (hunter, UND-Q0-BUNKER-LOW) (witnessed)
+  promoted: bunker hand, no record -> Pell Narton (hunter, UND-Q0-BUNKER-LOW) (witnessed)
+  took contract 4 on Wren Pryford
+    story: greed, 14 nodes, witnesses 3 (1 known, 1 known in leads), promoted people in it 0
+    next stories: 4 simmering, 3 with people Ren knows; top: Nell Dunric (greed, known 1)
+Day 4: Ward 1 East, Lower Black Market [UND-Q1-E-BLACK_MARKET-LOW]
+  promoted: dealer, no record -> Bex Karvale (merchant, UND-Q1-E-BLACK_MARKET-LOW) (scanned)
+  promoted: dealer, no record -> Nadia Morvale (fence, UND-Q1-E-BLACK_MARKET-LOW) (scanned)
+  closed contract 4: escaped, paid 0
+Day 5: Ward 1 North, Lower Housing Stack [FND-Q1-N-HOUSING_STACK-LOW]
+  took contract 9 on Bex Ostby
+    story: greed, 13 nodes, witnesses 3 (1 known, 1 known in leads), promoted people in it 0
+Day 6: Ward 1 North, Housing Stack [FND-Q1-N-HOUSING_STACK-MID]
+  promoted: resident, no record -> Ilse Ivelow (merchant, FND-Q1-N-HOUSING_STACK-MID) (helped)
+  promoted: resident, no record -> Piet Dunett (labourer, FND-Q1-N-HOUSING_STACK-MID) (helped)
+  closed contract 9: captured alive, paid 760
+    next stories: 9 simmering, 7 with people Ren knows; top: Nell Dunric (greed, known 10)
+Day 7: the Core, Lower Bunker [UND-Q0-BUNKER-LOW]
+  promoted: bunker hand, no record -> Lusa Sallsen (mechanic, UND-Q0-BUNKER-LOW) (scanned)
+  promoted: bunker hand, no record -> Rhea Ashett (labourer, UND-Q0-BUNKER-LOW) (scanned)
+  took contract 11 on Ari Karric
+    story: greed, 15 nodes, witnesses 3 (2 known, 2 known in leads), promoted people in it 0
+Day 8: Ward 1 East, Lower Black Market [UND-Q1-E-BLACK_MARKET-LOW]
+  promoted: dealer, no record -> Quin Ivelwell (fence, UND-Q1-E-BLACK_MARKET-LOW) (questioned)
+  promoted: dealer, no record -> Quin Morvale (clerk, UND-Q1-E-BLACK_MARKET-LOW) (questioned)
+  closed contract 11: escaped, paid 0
+Day 9: the Core, Lower Mine Works [FND-Q0-MINE_WORKS-LOW]
+  promoted: miner, no record -> Sev Morow (labourer, FND-Q0-MINE_WORKS-LOW) (witnessed)
+  promoted: miner, no record -> Marek Brinford (hunter, FND-Q0-MINE_WORKS-LOW) (witnessed)
+  took contract 23 on Ari Karric
+    story: greed, 16 nodes, witnesses 3 (3 known, 6 known in leads), promoted people in it 1
+    next stories: 11 simmering, 9 with people Ren knows; top: Lio Karford (greed, known 7)
+Day 10: Ward 1 North, Upper Housing Stack [FND-Q1-N-HOUSING_STACK-UP]
+  closed contract 23: captured alive, paid 950
+Day 11: the Core, Lower Bunker [UND-Q0-BUNKER-LOW]
+  promoted: bunker hand, no record -> Vos Pryne (mechanic, UND-Q0-BUNKER-LOW) (questioned)
+  promoted: bunker hand, no record -> Kesh Lomley (labourer, UND-Q0-BUNKER-LOW) (questioned)
+  took contract 16 on Rhea Karik
+    story: greed, 14 nodes, witnesses 3 (3 known, 3 known in leads), promoted people in it 2
+Day 12: Ward 1 East, Lower Black Market [UND-Q1-E-BLACK_MARKET-LOW]
+  promoted: dealer, no record -> Ivo Harmar (hunter, UND-Q1-E-BLACK_MARKET-LOW) (witnessed)
+  promoted: dealer, no record -> Saro Ivelvale (fence, UND-Q1-E-BLACK_MARKET-LOW) (witnessed)
+  closed contract 16: escaped, paid 0
+    next stories: 11 simmering, 8 with people Ren knows; top: Teza Falett (greed, known 4)
+Day 13: the Core, Mine Works [FND-Q0-MINE_WORKS-MID]
+  promoted: miner, no record -> Hale Briner (enforcer, FND-Q0-MINE_WORKS-MID) (scanned)
+  promoted: miner, no record -> Emre Veyow (enforcer, FND-Q0-MINE_WORKS-MID) (scanned)
+  took contract 36 on Rhea Karik
+    story: greed, 14 nodes, witnesses 3 (3 known, 3 known in leads), promoted people in it 2
+Day 14: Ward 1 South, Lower Mine Works [FND-Q1-S-MINE_WORKS-LOW]
+  promoted: miner, no record -> Pell Gorow (labourer, FND-Q1-S-MINE_WORKS-LOW) (helped)
+  promoted: miner, no record -> Oro Torden (labourer, FND-Q1-S-MINE_WORKS-LOW) (helped)
+  closed contract 36: captured alive, paid 950
+Day 15: Ward 1 Northeast, Lower Chem Labs [FND-Q1-NE-CHEM_LABS-LOW]
+  took contract 32 on Teza Brinby
+    story: greed, 13 nodes, witnesses 3 (0 known, 0 known in leads), promoted people in it 0
+    next stories: 10 simmering, 9 with people Ren knows; top: Yara Narne (greed, known 5)
+Day 16: Ward 1 Southeast, Upper Bunker [UND-Q1-SE-BUNKER-UP]
+  promoted: bunker hand, no record -> Oro Rookric (mechanic, UND-Q1-SE-BUNKER-UP) (scanned)
+  promoted: bunker hand, no record -> Hale Torne (water tech, UND-Q1-SE-BUNKER-UP) (scanned)
+  closed contract 32: escaped, paid 0
+Day 17: the Core, Mine Works [FND-Q0-MINE_WORKS-MID]
+  promoted: miner, no record -> Bex Narik (labourer, FND-Q0-MINE_WORKS-MID) (questioned)
+  promoted: miner, no record -> Hale Sallley (grower, FND-Q0-MINE_WORKS-MID) (questioned)
+  took contract 50 on Teza Brinby
+    story: greed, 13 nodes, witnesses 3 (1 known, 1 known in leads), promoted people in it 0
+Day 18: Ward 1 South, Lower Mine Works [FND-Q1-S-MINE_WORKS-LOW]
+  promoted: miner, no record -> Marek Brinsen (labourer, FND-Q1-S-MINE_WORKS-LOW) (helped)
+  promoted: miner, no record -> Cato Ostow (labourer, FND-Q1-S-MINE_WORKS-LOW) (helped)
+  closed contract 50: captured alive, paid 950
+    next stories: 13 simmering, 12 with people Ren knows; top: Nell Dunric (greed, known 49)
+Day 19: the Core, Bunker [UND-Q0-BUNKER-MID]
+  promoted: bunker hand, no record -> Ari Torik (hunter, UND-Q0-BUNKER-MID) (scanned)
+  promoted: bunker hand, no record -> Ivo Rookvale (mechanic, UND-Q0-BUNKER-MID) (scanned)
+  took contract 42 on Yara Narne
+    story: greed, 13 nodes, witnesses 3 (0 known, 0 known in leads), promoted people in it 0
+Day 20: Ward 1 Northeast, Chem Labs [FND-Q1-NE-CHEM_LABS-MID]
+  closed contract 42: escaped, paid 0
+Day 21: the Core, Mine Works [FND-Q0-MINE_WORKS-MID]
+  promoted: miner, no record -> Oro Torley (hunter, FND-Q0-MINE_WORKS-MID) (witnessed)
+  promoted: miner, no record -> Mara Esker (grower, FND-Q0-MINE_WORKS-MID) (witnessed)
+  took contract 49 on Marek Oster
+    story: greed, 13 nodes, witnesses 3 (0 known, 0 known in leads), promoted people in it 0
+    next stories: 15 simmering, 15 with people Ren knows; top: Nell Dunric (greed, known 62)
+Day 22: Ward 1 South, Lower Mine Works [FND-Q1-S-MINE_WORKS-LOW]
+  promoted: miner, no record -> Yara Lomne (labourer, FND-Q1-S-MINE_WORKS-LOW) (helped)
+  promoted: miner, no record -> Lio Sallwell (labourer, FND-Q1-S-MINE_WORKS-LOW) (helped)
+  closed contract 49: captured alive, paid 760
+Day 23: the Core, Bunker [UND-Q0-BUNKER-MID]
+  promoted: bunker hand, no record -> Kesh Veyne (mechanic, UND-Q0-BUNKER-MID) (questioned)
+  promoted: bunker hand, no record -> Marek Gorne (mechanic, UND-Q0-BUNKER-MID) (questioned)
+  took contract 68 on Yara Narne
+    story: greed, 14 nodes, witnesses 3 (1 known, 1 known in leads), promoted people in it 0
+Day 24: Ward 1 Southeast, Upper Bunker [UND-Q1-SE-BUNKER-UP]
+  promoted: bunker hand, no record -> Emre Sallford (mechanic, UND-Q1-SE-BUNKER-UP) (witnessed)
+  promoted: bunker hand, no record -> Volk Falric (mechanic, UND-Q1-SE-BUNKER-UP) (witnessed)
+  closed contract 68: escaped, paid 0
+    next stories: 9 simmering, 9 with people Ren knows; top: Nell Ostsen (greed, known 29)
+Day 25: Ward 1 Northeast, Upper Chem Labs [FND-Q1-NE-CHEM_LABS-UP]
+  took contract 77 on Yara Narne
+    story: greed, 14 nodes, witnesses 3 (3 known, 3 known in leads), promoted people in it 1
+Day 26: Ward 1 Northwest, Upper Housing Stack [FND-Q1-NW-HOUSING_STACK-UP]
+  promoted: resident, no record -> Nell Rookden (grower, FND-Q1-NW-HOUSING_STACK-UP) (helped)
+  promoted: resident, no record -> Dara Ashett (medic, FND-Q1-NW-HOUSING_STACK-UP) (helped)
+  closed contract 77: captured alive, paid 1190
+Day 27: the Core, Upper Bunker [UND-Q0-BUNKER-UP]
+  promoted: bunker hand, no record -> Ari Gorne (mechanic, UND-Q0-BUNKER-UP) (witnessed)
+  promoted: bunker hand, no record -> Oro Rookvale (hunter, UND-Q0-BUNKER-UP) (witnessed)
+  took contract 76 on Lio Karford
+    story: greed, 13 nodes, witnesses 3 (3 known, 9 known in leads), promoted people in it 2
+    next stories: 8 simmering, 8 with people Ren knows; top: Nell Ostsen (greed, known 35)
+Day 28: Ward 1 South, Upper Black Market [UND-Q1-S-BLACK_MARKET-UP]
+  promoted: dealer, no record -> Rhea Corsen (fence, UND-Q1-S-BLACK_MARKET-UP) (scanned)
+  promoted: dealer, no record -> Fen Gorric (fence, UND-Q1-S-BLACK_MARKET-UP) (scanned)
+  closed contract 76: escaped, paid 0
+Day 29: the Core, Upper Mine Works [FND-Q0-MINE_WORKS-UP]
+  promoted: miner, no record -> Bex Morne (labourer, FND-Q0-MINE_WORKS-UP) (questioned)
+  promoted: miner, no record -> Emre Karden (labourer, FND-Q0-MINE_WORKS-UP) (questioned)
+  took contract 85 on Lio Karford
+    story: greed, 15 nodes, witnesses 3 (3 known, 12 known in leads), promoted people in it 2
+Day 30: Ward 1 East, Lower Housing Stack [FND-Q1-E-HOUSING_STACK-LOW]
+  closed contract 85: captured alive, paid 950
+    next stories: 6 simmering, 6 with people Ren knows; top: Yara Ostow (greed, known 20)
+Day 31: the Core, Upper Bunker [UND-Q0-BUNKER-UP]
+  promoted: bunker hand, no record -> Teza Lomwell (mechanic, UND-Q0-BUNKER-UP) (scanned)
+  promoted: bunker hand, no record -> Vos Rookden (labourer, UND-Q0-BUNKER-UP) (scanned)
+  took contract 83 on Tam Karford
+    story: greed, 13 nodes, witnesses 3 (3 known, 3 known in leads), promoted people in it 2
+Day 32: Ward 1 South, Upper Black Market [UND-Q1-S-BLACK_MARKET-UP]
+  promoted: dealer, no record -> Sev Pryne (hunter, UND-Q1-S-BLACK_MARKET-UP) (questioned)
+  promoted: dealer, no record -> Cato Brinwell (merchant, UND-Q1-S-BLACK_MARKET-UP) (questioned)
+  closed contract 83: escaped, paid 0
+Day 33: the Core, Upper Mine Works [FND-Q0-MINE_WORKS-UP]
+  promoted: miner, no record -> Saro Gorwell (labourer, FND-Q0-MINE_WORKS-UP) (witnessed)
+  promoted: miner, no record -> Piet Narden (enforcer, FND-Q0-MINE_WORKS-UP) (witnessed)
+  took contract 95 on Wren Eskley
+    story: greed, 13 nodes, witnesses 3 (2 known, 2 known in leads), promoted people in it 3
+    next stories: 8 simmering, 8 with people Ren knows; top: Zed Harton (greed, known 10)
+Day 34: Ward 1 Northwest, Upper Housing Stack [FND-Q1-NW-HOUSING_STACK-UP]
+  promoted: resident, no record -> Yara Falvale (labourer, FND-Q1-NW-HOUSING_STACK-UP) (helped)
+  promoted: resident, no record -> Yara Torik (grower, FND-Q1-NW-HOUSING_STACK-UP) (helped)
+  closed contract 95: captured alive, paid 760
+Day 35: Ward 1 East, Housing Stack [FND-Q1-E-HOUSING_STACK-MID]
+  took contract 96 on Bex Ivelford
+    story: greed, 13 nodes, witnesses 3 (2 known, 2 known in leads), promoted people in it 2
+Day 36: Ward 1 South, Upper Black Market [UND-Q1-S-BLACK_MARKET-UP]
+  promoted: dealer, no record -> Ivo Eskne (mechanic, UND-Q1-S-BLACK_MARKET-UP) (witnessed)
+  promoted: dealer, no record -> Rhea Wickley (chemist, UND-Q1-S-BLACK_MARKET-UP) (witnessed)
+  closed contract 96: escaped, paid 0
+    next stories: 6 simmering, 6 with people Ren knows; top: Ari Falett (debt, known 12)
+Day 37: Ward 1 North, Housing Stack [FND-Q1-N-HOUSING_STACK-MID]
+  promoted: resident, no record -> Gil Rookford (grower, FND-Q1-N-HOUSING_STACK-MID) (scanned)
+  promoted: resident, no record -> Jun Karow (mechanic, FND-Q1-N-HOUSING_STACK-MID) (scanned)
+  took contract 101 on Bex Ivelford
+    story: greed, 15 nodes, witnesses 3 (3 known, 4 known in leads), promoted people in it 2
+Day 38: the Core, Lower Bunker [UND-Q0-BUNKER-LOW]
+  promoted: bunker hand, no record -> Jun Narmar (mechanic, UND-Q0-BUNKER-LOW) (witnessed)
+  promoted: bunker hand, no record -> Yara Asher (labourer, UND-Q0-BUNKER-LOW) (helped)
+  closed contract 101: captured alive, paid 950
+Day 39: Ward 1 East, Lower Black Market [UND-Q1-E-BLACK_MARKET-LOW]
+  promoted: dealer, no record -> Tam Karden (fence, UND-Q1-E-BLACK_MARKET-LOW) (scanned)
+  promoted: dealer, no record -> Cato Ivelden (grower, UND-Q1-E-BLACK_MARKET-LOW) (witnessed)
+  took contract 100 on Wren Brinby
+    story: greed, 13 nodes, witnesses 3 (3 known, 3 known in leads), promoted people in it 2
+    next stories: 4 simmering, 4 with people Ren knows; top: Yara Ostow (greed, known 26)
+Day 40: Ward 1 East, Upper Housing Stack [FND-Q1-E-HOUSING_STACK-UP]
+  closed contract 100: escaped, paid 0
+Day 41: Ward 1 North, Housing Stack [FND-Q1-N-HOUSING_STACK-MID]
+  promoted: resident, no record -> Kesh Brinik (clerk, FND-Q1-N-HOUSING_STACK-MID) (scanned)
+  promoted: resident, no record -> Cato Tormar (merchant, FND-Q1-N-HOUSING_STACK-MID) (questioned)
+  took contract 107 on Wren Brinby
+    story: greed, 13 nodes, witnesses 3 (3 known, 6 known in leads), promoted people in it 3
+Day 42: the Core, Lower Bunker [UND-Q0-BUNKER-LOW]
+  promoted: bunker hand, no record -> Lusa Karby (grower, UND-Q0-BUNKER-LOW) (questioned)
+  promoted: bunker hand, no record -> Gil Karvale (mechanic, UND-Q0-BUNKER-LOW) (helped)
+  closed contract 107: captured alive, paid 950
+    next stories: 2 simmering, 2 with people Ren knows; top: Kesh Lomley (greed, known 4)
+Day 43: Ward 1 East, Lower Black Market [UND-Q1-E-BLACK_MARKET-LOW]
+  promoted: dealer, no record -> Nadia Lomton (fence, UND-Q1-E-BLACK_MARKET-LOW) (witnessed)
+  promoted: dealer, no record -> Ilse Eskford (fence, UND-Q1-E-BLACK_MARKET-LOW) (scanned)
+  took contract 105 on Kesh Lomley
+    story: greed, 14 nodes, witnesses 3 (3 known, 4 known in leads), promoted people in it 1
+Day 44: the Core, Lower Mine Works [FND-Q0-MINE_WORKS-LOW]
+  promoted: miner, no record -> Odile Falne (mechanic, FND-Q0-MINE_WORKS-LOW) (questioned)
+  promoted: miner, no record -> Fen Eskley (labourer, FND-Q0-MINE_WORKS-LOW) (questioned)
+  closed contract 105: escaped, paid 0
+Day 45: Ward 1 Southeast, Lower Shrine [FND-Q1-SE-SHRINE-LOW]
+  took contract 110 on Kesh Lomley
+    story: greed, 13 nodes, witnesses 3 (3 known, 7 known in leads), promoted people in it 1
+    next stories: 4 simmering, 4 with people Ren knows; top: Ivo Harne (greed, known 89)
+Day 46: the Core, Lower Bunker [UND-Q0-BUNKER-LOW]
+  promoted: bunker hand, no record -> Odile Brinwell (hunter, UND-Q0-BUNKER-LOW) (violence)
+  promoted: bunker hand, no record -> Nadia Eskford (labourer, UND-Q0-BUNKER-LOW) (questioned)
+  closed contract 110: captured alive, paid 950
+Day 47: Ward 1 East, Lower Black Market [UND-Q1-E-BLACK_MARKET-LOW]
+  promoted: dealer, no record -> Bex Gorford (hunter, UND-Q1-E-BLACK_MARKET-LOW) (scanned)
+  promoted: dealer, no record -> Cato Gorford (merchant, UND-Q1-E-BLACK_MARKET-LOW) (witnessed)
+  took contract 118 on Saro Corholm
+    story: loyalty, 10 nodes, witnesses 3 (3 known, 4 known in leads), promoted people in it 1
+Day 48: the Core, Lower Mine Works [FND-Q0-MINE_WORKS-LOW]
+  promoted: miner, no record -> Yara Gorholm (merchant, FND-Q0-MINE_WORKS-LOW) (questioned)
+  promoted: miner, no record -> Quin Morow (mechanic, FND-Q0-MINE_WORKS-LOW) (witnessed)
+  closed contract 118: escaped, paid 0
+    next stories: 5 simmering, 5 with people Ren knows; top: Ilse Ivelow (greed, known 8)
+Day 49: Ward 1 South, Lower Mine Works [FND-Q1-S-MINE_WORKS-LOW]
+  promoted: miner, no record -> Volk Ostvale (labourer, FND-Q1-S-MINE_WORKS-LOW) (questioned)
+  promoted: miner, no record -> Ivo Harow (labourer, FND-Q1-S-MINE_WORKS-LOW) (scanned)
+  took contract 121 on Saro Corholm
+    story: loyalty, 10 nodes, witnesses 3 (3 known, 7 known in leads), promoted people in it 2
+Day 50: Ward 1 Southeast, Shrine [FND-Q1-SE-SHRINE-MID]
+  closed contract 121: captured alive, paid 3440
+Day 51: Ward 1 Southeast, Upper Bunker [UND-Q1-SE-BUNKER-UP]
+  promoted: bunker hand, no record -> Saro Wickford (labourer, UND-Q1-SE-BUNKER-UP) (scanned)
+  promoted: bunker hand, no record -> Saro Ostric (mechanic, UND-Q1-SE-BUNKER-UP) (witnessed)
+  took contract 115 on Rhea Corsen
+    story: greed, 13 nodes, witnesses 3 (2 known, 2 known in leads), promoted people in it 4
+    next stories: 5 simmering, 5 with people Ren knows; top: Nell Ostsen (greed, known 78)
+Day 52: the Core, Mine Works [FND-Q0-MINE_WORKS-MID]
+  promoted: miner, no record -> Vos Harik (labourer, FND-Q0-MINE_WORKS-MID) (questioned)
+  promoted: miner, no record -> Nell Ostmar (labourer, FND-Q0-MINE_WORKS-MID) (scanned)
+  closed contract 115: escaped, paid 0
+Day 53: Ward 1 South, Lower Mine Works [FND-Q1-S-MINE_WORKS-LOW]
+  promoted: miner, no record -> Bex Morton (labourer, FND-Q1-S-MINE_WORKS-LOW) (violence)
+  promoted: miner, no record -> Jun Corvale (labourer, FND-Q1-S-MINE_WORKS-LOW) (questioned)
+  took contract 124 on Ivo Harmar
+    story: greed, 13 nodes, witnesses 3 (3 known, 5 known in leads), promoted people in it 5
+Day 54: the Core, Bunker [UND-Q0-BUNKER-MID]
+  promoted: bunker hand, no record -> Ilse Ivelwell (labourer, UND-Q0-BUNKER-MID) (helped)
+  promoted: bunker hand, no record -> Gil Wickvale (labourer, UND-Q0-BUNKER-MID) (helped)
+  closed contract 124: captured alive, paid 760
+    next stories: 1 simmering, 1 with people Ren knows; top: Odile Dunow (greed, known 12)
+Day 55: Ward 1 Southeast, Upper Shrine [FND-Q1-SE-SHRINE-UP]
+  took contract 123 on Odile Dunow
+    story: greed, 13 nodes, witnesses 3 (3 known, 10 known in leads), promoted people in it 0
+Day 56: the Core, Mine Works [FND-Q0-MINE_WORKS-MID]
+  promoted: miner, no record -> Sev Veymar (labourer, FND-Q0-MINE_WORKS-MID) (scanned)
+  promoted: miner, no record -> Pell Ashne (mechanic, FND-Q0-MINE_WORKS-MID) (questioned)
+  closed contract 123: escaped, paid 0
+Day 57: Ward 1 South, Lower Mine Works [FND-Q1-S-MINE_WORKS-LOW]
+  promoted: miner, no record -> Tam Veymar (labourer, FND-Q1-S-MINE_WORKS-LOW) (questioned)
+  promoted: miner, no record -> Cato Ashric (mechanic, FND-Q1-S-MINE_WORKS-LOW) (scanned)
+  took contract 128 on Fen Ostric
+    story: revenge, 13 nodes, witnesses 3 (3 known, 6 known in leads), promoted people in it 1
+Day 58: the Core, Bunker [UND-Q0-BUNKER-MID]
+  promoted: bunker hand, no record -> Marek Dunsen (mechanic, UND-Q0-BUNKER-MID) (witnessed)
+  promoted: bunker hand, no record -> Volk Rookford (hunter, UND-Q0-BUNKER-MID) (helped)
+  closed contract 128: captured alive, paid 400
+Day 59: Ward 1 Southeast, Upper Bunker [UND-Q1-SE-BUNKER-UP]
+  promoted: bunker hand, no record -> Tam Rooksen (mechanic, UND-Q1-SE-BUNKER-UP) (questioned)
+  promoted: bunker hand, no record -> Cato Karley (labourer, UND-Q1-SE-BUNKER-UP) (witnessed)
+Day 60: Ward 1 South, Mine Works [FND-Q1-S-MINE_WORKS-MID]
+  1 promoted resident(s) faded back into the crowd
+Day 61: Ward 1 Northwest, Upper Housing Stack [FND-Q1-NW-HOUSING_STACK-UP]
+  promoted: resident, no record -> Lusa Rookvale (labourer, FND-Q1-NW-HOUSING_STACK-UP) (questioned)
+  promoted: resident, no record -> Saro Lomett (labourer, FND-Q1-NW-HOUSING_STACK-UP) (scanned)
+  took contract 134 on Jun Gorsen
+    story: greed, 13 nodes, witnesses 3 (3 known, 7 known in leads), promoted people in it 3
+Day 62: the Core, Upper Bunker [UND-Q0-BUNKER-UP]
+  promoted: bunker hand, no record -> Oro Harne (hunter, UND-Q0-BUNKER-UP) (helped)
+  promoted: bunker hand, no record -> Piet Ashvale (mechanic, UND-Q0-BUNKER-UP) (helped)
+  closed contract 134: captured alive, paid 760
+Day 63: Ward 1 South, Upper Black Market [UND-Q1-S-BLACK_MARKET-UP]
+  promoted: dealer, no record -> Piet Pryow (grower, UND-Q1-S-BLACK_MARKET-UP) (scanned)
+  promoted: dealer, no record -> Piet Dunow (fence, UND-Q1-S-BLACK_MARKET-UP) (witnessed)
+  took contract 133 on Zed Harton
+    story: greed, 13 nodes, witnesses 3 (3 known, 15 known in leads), promoted people in it 3
+Day 64: the Core, Upper Mine Works [FND-Q0-MINE_WORKS-UP]
+  promoted: miner, no record -> Vos Karer (labourer, FND-Q0-MINE_WORKS-UP) (scanned)
+  promoted: miner, no record -> Nell Brinsen (merchant, FND-Q0-MINE_WORKS-UP) (scanned)
+  closed contract 133: escaped, paid 0
+Day 65: Ward 1 South, Upper Mine Works [FND-Q1-S-MINE_WORKS-UP]
+  took contract 138 on Kesh Brinmar
+    story: greed, 10 nodes, witnesses 3 (2 known, 2 known in leads), promoted people in it 2
+Day 66: the Core, Upper Bunker [UND-Q0-BUNKER-UP]
+  promoted: bunker hand, no record -> Lio Wickley (fence, UND-Q0-BUNKER-UP) (questioned)
+  promoted: bunker hand, no record -> Pell Briner (labourer, UND-Q0-BUNKER-UP) (helped)
+  closed contract 138: captured alive, paid 740
+    next stories: 1 simmering, 1 with people Ren knows; top: Zed Harton (greed, known 21)
+Day 67: Ward 1 South, Upper Black Market [UND-Q1-S-BLACK_MARKET-UP]
+  promoted: dealer, no record -> Pell Falley (labourer, UND-Q1-S-BLACK_MARKET-UP) (violence)
+  promoted: dealer, no record -> Oro Torton (water tech, UND-Q1-S-BLACK_MARKET-UP) (scanned)
+  took contract 139 on Zed Harton
+    story: greed, 13 nodes, witnesses 3 (3 known, 17 known in leads), promoted people in it 3
+Day 68: the Core, Upper Mine Works [FND-Q0-MINE_WORKS-UP]
+  promoted: miner, no record -> Lusa Prysen (labourer, FND-Q0-MINE_WORKS-UP) (scanned)
+  promoted: miner, no record -> Rhea Lomer (mechanic, FND-Q0-MINE_WORKS-UP) (questioned)
+  closed contract 139: escaped, paid 0
+Day 69: Ward 1 Northwest, Upper Housing Stack [FND-Q1-NW-HOUSING_STACK-UP]
+  promoted: resident, no record -> Pell Lomett (labourer, FND-Q1-NW-HOUSING_STACK-UP) (witnessed)
+  promoted: resident, no record -> Sev Dunley (grower, FND-Q1-NW-HOUSING_STACK-UP) (scanned)
+Day 70: Ward 1 Southwest, Lower Mine Works [FND-Q1-SW-MINE_WORKS-LOW]
+  took contract 144 on Quin Eskric
+    story: greed, 13 nodes, witnesses 3 (3 known, 3 known in leads), promoted people in it 3
+Day 71: Ward 1 South, Upper Black Market [UND-Q1-S-BLACK_MARKET-UP]
+  promoted: dealer, no record -> Lio Gorden (merchant, UND-Q1-S-BLACK_MARKET-UP) (scanned)
+  promoted: dealer, no record -> Cato Harden (fence, UND-Q1-S-BLACK_MARKET-UP) (witnessed)
+  closed contract 144: killed, paid 190
+Day 72: the Core, Upper Mine Works [FND-Q0-MINE_WORKS-UP]
+  promoted: miner, no record -> Gil Sallmar (merchant, FND-Q0-MINE_WORKS-UP) (questioned)
+  promoted: miner, no record -> Cato Eskwell (labourer, FND-Q0-MINE_WORKS-UP) (witnessed)
+  took contract 145 on Nadia Corvale
+    story: greed, 10 nodes, witnesses 3 (3 known, 50 known in leads), promoted people in it 4
+Day 73: the Core, Lower Bunker [UND-Q0-BUNKER-LOW]
+  promoted: bunker hand, no record -> Fen Brinett (labourer, UND-Q0-BUNKER-LOW) (witnessed)
+  closed contract 145: captured alive, paid 690
+Day 74: Ward 1 East, Lower Black Market [UND-Q1-E-BLACK_MARKET-LOW]
+  promoted: dealer, no record -> Lusa Dunley (merchant, UND-Q1-E-BLACK_MARKET-LOW) (witnessed)
+  took contract 147 on Marek Sallby
+    story: greed, 10 nodes, witnesses 3 (3 known, 8 known in leads), promoted people in it 2
+Day 75: Ward 1 Southwest, Mine Works [FND-Q1-SW-MINE_WORKS-MID]
+  closed contract 147: killed, paid 170
+    next stories: 1 simmering, 1 with people Ren knows; top: Nadia Torett (greed, known 13)
+Day 76: Ward 1 North, Housing Stack [FND-Q1-N-HOUSING_STACK-MID]
+  promoted: resident, no record -> Volk Corsen (grower, FND-Q1-N-HOUSING_STACK-MID) (scanned)
+  took contract 148 on Nadia Torett
+    story: greed, 13 nodes, witnesses 3 (3 known, 10 known in leads), promoted people in it 2
+Day 77: the Core, Lower Bunker [UND-Q0-BUNKER-LOW]
+  closed contract 148: captured alive, paid 760
+Day 78: Ward 1 East, Lower Black Market [UND-Q1-E-BLACK_MARKET-LOW]
+  promoted: dealer, no record -> Eno Lomwell (chemist, UND-Q1-E-BLACK_MARKET-LOW) (helped)
+Day 79: the Core, Lower Mine Works [FND-Q0-MINE_WORKS-LOW]
+  promoted: miner, no record -> Ulla Ashden (mechanic, FND-Q0-MINE_WORKS-LOW) (scanned)
+Day 80: Ward 1 Southwest, Upper Mine Works [FND-Q1-SW-MINE_WORKS-UP]
+Day 81: the Core, Lower Bunker [UND-Q0-BUNKER-LOW]
+  took contract 151 on Nell Brinsen
+    story: greed, 12 nodes, witnesses 2 (2 known, 2 known in leads), promoted people in it 4
+Day 82: Ward 1 East, Lower Black Market [UND-Q1-E-BLACK_MARKET-LOW]
+  promoted: dealer, no record -> Emre Sallow (merchant, UND-Q1-E-BLACK_MARKET-LOW) (questioned)
+  closed contract 151: captured alive, paid 420
+Day 83: the Core, Lower Mine Works [FND-Q0-MINE_WORKS-LOW]
+  promoted: miner, no record -> Mara Gorford (labourer, FND-Q0-MINE_WORKS-LOW) (questioned)
+Day 84: Ward 1 North, Housing Stack [FND-Q1-N-HOUSING_STACK-MID]
+  promoted: resident, no record -> Cato Ashby (mechanic, FND-Q1-N-HOUSING_STACK-MID) (witnessed)
+Day 85: Ward 1 West, Lower Fight Pits [FND-Q1-W-FIGHT_PITS-LOW]
+Day 86: Ward 1 Southeast, Upper Bunker [UND-Q1-SE-BUNKER-UP]
+  promoted: bunker hand, no record -> Hale Harett (mechanic, UND-Q1-SE-BUNKER-UP) (helped)
+  took contract 157 on Lusa Dunley
+    story: greed, 11 nodes, witnesses 3 (3 known, 3 known in leads), promoted people in it 3
+Day 87: the Core, Mine Works [FND-Q0-MINE_WORKS-MID]
+  promoted: miner, no record -> Gil Corholm (labourer, FND-Q0-MINE_WORKS-MID) (scanned)
+  closed contract 157: killed, paid 380
+    next stories: 3 simmering, 2 with people Ren knows; top: Ilse Ivelow (greed, known 15)
+Day 88: Ward 1 South, Lower Mine Works [FND-Q1-S-MINE_WORKS-LOW]
+  came back: Pell Gorow (labourer, FND-Q1-S-MINE_WORKS-LOW) remembers Ren (violence)
+  took contract 158 on Lio Wickmar
+    story: greed, 15 nodes, witnesses 3 (0 known, 0 known in leads), promoted people in it 0
+Day 89: the Core, Bunker [UND-Q0-BUNKER-MID]
+  promoted: bunker hand, no record -> Marek Veyholm (labourer, UND-Q0-BUNKER-MID) (questioned)
+  closed contract 158: captured alive, paid 1400
+Day 90: Ward 1 West, Fight Pits [FND-Q1-W-FIGHT_PITS-MID]
+  took contract 161 on Pell Falley
+    story: ambition, 11 nodes, witnesses 3 (3 known, 3 known in leads), promoted people in it 4
+    next stories: 1 simmering, 1 with people Ren knows; top: Ilse Ivelow (greed, known 15)
+
+== Promotion ==
+  meaningful interactions 540 (scanned 158, questioned 156, witnessed 154, violence 26, helped 46)
+  promoted 127, met again 148, faded 1, came back 1
+  refused: crowd-only ward 108, ward budget 156, pool empty 0 (all left an incident: yes)
+  at the end: 377 residents, 118 promoted at large, 0 faded
+== Stories ==
+  stories checked 41; witnesses 122, 94 of them people Ren knows
+  stories with a known witness in the leads 36; known witnesses left out for a stranger 0
+  cold trails 17; local known to Ren 7; Ren knew someone there 7; missed 0
+  promoted people holding story parts 72
+  next-story checks 30; skeletons with people Ren knows 126; order broken 0
+  gossip heard in 57 ward visits, 130 lines
+== Replay ==
+  state hash 6b1cf0a86b3244bc, second run identical
+
+All checks hold.

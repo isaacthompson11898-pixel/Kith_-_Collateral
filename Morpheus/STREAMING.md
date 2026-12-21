@@ -271,7 +271,33 @@ Lines are still generated while Ren is away (`VOICE.md`), in this order:
    - Story slots (`story_active_max`, `story_cast_max`), skeletons (`Skeletons()`), and gossip barks (`GossipBarks`, templated, no model).
    - `morpheus_cli --wards` prints the wards per level.
    - Adding wards changes nothing else in the sim; it's tested.
-2. **Text test:** run a season headless with scripted promotions, and check the storyboards pick known residents.
+2. **Text test (run, 21 Dec 2026):** run a season headless with scripted promotions, and check the storyboards pick known residents.
+
+   `morpheus_season` plays a scripted Ren for a season. Each day he walks one ward (a crowd-only one every fifth day). He deals with three people from a small set of crowd spots in each of two shifts, talks to a resident, and takes a contract one day and closes it the next. It then checks the plan's promises and exits non-zero if one breaks. It runs under `ctest`. The full log for seed 7 is in `data/season_seed7.txt`.
+
+   Seed 7, 90 days, 2 levels (Foundation and Undertrack, 12 populated wards):
+
+   | Check | Result |
+   |---|---|
+   | Meaningful interactions | 540: 127 promoted, 148 met again, 264 refused |
+   | Refused | crowd-only ward 108, ward budget 156, pool empty 0. Every refusal still reached the sim as an incident. |
+   | Per-ward budget broken | never |
+   | Faded, then came back | 1 faded, 1 came back as the same person |
+   | Witnesses in 41 stories | 122, of whom 94 are people Ren knows |
+   | Known witness left out for a stranger | 0 |
+   | Cold trails | 17. In all 7 where Ren knew someone in the ward, that person was the local. |
+   | Promoted people holding story parts | 72 |
+   | Next-story order (people Ren knows first) | held in all 30 checks |
+   | Replay | same seed and script give the same log and state hash |
+
+   Across 8 seeds × 1, 2 and 5 levels × 120 days, no check broke. With 5 levels the route sometimes never returns to a faded person's spot, so the revive path is reported as a note, not a failure.
+
+   **Bug found and fixed:** a promoted person who later became a mark and was taken in by Ren (captured, dead or fled) came back to the crowd as themselves when Ren met their old spot again. Now a stranger stands there instead; only a faded person comes back. A unit test covers it (`Promotion_TheDeadDontComeBack`).
+
+   **For tuning (not changed, Isaac's call):**
+   - The pool never ran dry. With the defaults the ward budget (1 per ward per shift) is the only real limit. A busy player promotes about 1.4 people a day; by day 90 about a third of the residents on the two levels are people Ren promoted.
+   - So stories fill up with people Ren knows (94 of 122 witnesses). That's the intent, but it may be too much: the plan wanted promotion rare. Lowering `promotions_pool_refill` (4 → 1 or 2) would make the pool bite.
+   - Fading is rare (1 in 90 days), because only wards over `residents_per_ward` (20) fade anyone. Promoted people mostly stay.
 3. **Unreal prototype:** one ward volume in the Foundation greybox, with Mass crowd and Smart Object routines, and one scan → promote swap.
 4. **Bridge:**
    - load/unload hooks;
