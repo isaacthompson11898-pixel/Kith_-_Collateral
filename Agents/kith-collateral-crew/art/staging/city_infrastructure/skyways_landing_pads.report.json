@@ -1,0 +1,16 @@
+{
+ "status": "PASS",
+ "errors": [],
+ "warnings": [],
+ "meshes": 3,
+ "lods": 0,
+ "collision": 6,
+ "tris_total": 372,
+ "bbox_m": [
+  30.0,
+  20.0,
+  14.0
+ ],
+ "collection": "WIP_skyways_landing_pads",
+ "file": "G:\\.GAME_DEV_\\Unreal Projects\\Kith_&_Collateral\\Agents\\kith-collateral-crew\\art\\staging\\city_infrastructure\\skyways_landing_pads.blend"
+}

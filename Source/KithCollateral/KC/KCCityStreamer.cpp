@@ -351,6 +351,49 @@ void AKCCityStreamer::BuildSkySigns(const FIntPoint& Tile, TMap<UStaticMesh*, UH
 	}
 }
 
+void AKCCityStreamer::BuildLaneGates(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	const float S = Zoning.MainStreetSpacing;
+	if (!LaneGatePiece || SkySignHeights.IsEmpty() || S <= 0.f || LaneGateSpacing <= 0.f)
+	{
+		return;
+	}
+	const FVector2D Min = FVector2D(Tile) * TileSize;
+	const int32 Count = FMath::Max(1, FMath::RoundToInt(TileSize / LaneGateSpacing));
+	const FBox Bounds = LaneGatePiece->GetBoundingBox();
+	TArray<FKCShapePart> Gates;
+	for (int32 Axis = 0; Axis < 2; ++Axis)
+	{
+		const int32 Other = 1 - Axis;
+		for (int32 K = FMath::CeilToInt(Min[Other] / S); K * S < Min[Other] + TileSize; ++K)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				FVector2D At;
+				At[Axis] = Min[Axis] + (I + 0.5f) * TileSize / Count;
+				At[Other] = K * S;
+				if (IsExcluded(FBox2D(At - FVector2D(2000.f), At + FVector2D(2000.f))))
+				{
+					continue;	// not over the hand-built city
+				}
+				// One gate on each lane (one per direction), its opening centred on the lane height, across the street.
+				for (const float Side : { -1.f, 1.f })
+				{
+					for (const float Height : SkySignHeights)
+					{
+						FKCShapePart& Gate = Gates.AddDefaulted_GetRef();
+						Gate.Center = FVector(At, GroundZ + Height - 700.f + Bounds.GetSize().Z * 0.5f);
+						Gate.Center[Other] += Side * SkywayLaneOffset;
+						Gate.Size = Bounds.GetSize();
+						Gate.Yaw = Axis == 0 ? 90.f : 0.f;	// the frame's width runs across the street
+					}
+				}
+			}
+		}
+	}
+	PlaceParts(Gates, FVector::ZeroVector, LaneGatePiece, ByMesh, Into);
+}
+
 void AKCCityStreamer::UpdateLampLights(const FVector& View)
 {
 	TSet<const UStaticMesh*> LampMeshes;
@@ -865,9 +908,43 @@ bool AKCCityStreamer::BuildShape(const FBox2D& Plot, float BaseZ, const FKCDistr
 		}
 		Component->AddInstance(FTransform(Rot, Location, Scale), /*bWorldSpace=*/true);
 	}
+	// A rooftop landing pad on some buildings whose top is a box wide enough (own roll: never reshuffles the city).
+	bool bPad = false;
+	if (LandingPadPiece && PadShare > 0.f)
+	{
+		const FKCShapePart* Top = nullptr;
+		for (const FKCShapePart& Part : Parts)
+		{
+			if (!Top || Part.Center.Z + Part.Size.Z * 0.5f > Top->Center.Z + Top->Size.Z * 0.5f)
+			{
+				Top = &Part;
+			}
+		}
+		const FVector2D PadSize(LandingPadPiece->GetBoundingBox().GetSize());
+		FRandomStream PadRoll(HashCombine(GetTypeHash(Plot.GetCenter()), WorldSeed + 4243));
+		// Open sky over it: 30 m clear under any deck or height cap, so traffic can reach it.
+		const bool bOpenSky = Top && Top->Center.Z + Top->Size.Z * 0.5f + 3000.f <= Limit;
+		if (Top && bOpenSky && Top->Primitive == FKCShapePart::Box && FMath::IsNearlyZero(Top->Pitch) && FVector2D(Top->Size).GetMin() >= PadSize.GetMax() + 200.f
+			&& PadRoll.FRand() < PadShare)
+		{
+			const FBox PadBounds = LandingPadPiece->GetBoundingBox();
+			const FVector Roof = Ground + Top->Center + FVector(0.f, 0.f, Top->Size.Z * 0.5f);
+			FKCShapePart Pad;
+			Pad.Center = Roof + FVector(0.f, 0.f, PadBounds.GetSize().Z * 0.5f);
+			Pad.Size = PadBounds.GetSize();
+			PlaceParts(MakeArrayView(&Pad, 1), FVector::ZeroVector, LandingPadPiece, ByMesh, Into);
+			bPad = true;
+		}
+	}
 	if (Into.bDetailed)
 	{
-		DressShape(Parts, Ground, Limit, Rules, ByMesh, Into);
+		FKCDistrictProfile NoRoofClutter;
+		if (bPad)
+		{
+			NoRoofClutter = Rules;
+			NoRoofClutter.RoofDetails.Reset();	// the pad has the roof
+		}
+		DressShape(Parts, Ground, Limit, bPad ? NoRoofClutter : Rules, ByMesh, Into);
 		// Upright boxes are walls a door or sign can stand against (round and prism walls would leave them floating).
 		TArray<FBox, TInlineAllocator<8>> Solids;
 		for (const FKCShapePart& Part : Parts)
@@ -1795,6 +1872,7 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile, bool bDetailed)
 
 	BuildTransit(Tile, ByMesh, Loaded);
 	BuildSkySigns(Tile, ByMesh, Loaded);
+	BuildLaneGates(Tile, ByMesh, Loaded);
 }
 
 void AKCCityStreamer::UnloadTile(const FIntPoint& Tile)

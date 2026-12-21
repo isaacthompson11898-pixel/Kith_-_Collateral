@@ -1066,6 +1066,22 @@ bool FKCStreamerSkySignsTest::RunTest(const FString& Parameters)
 	FKCCityAttachment Board;
 	Board.Mesh = Sphere;
 	Streamer->SkySigns = { Board };
+	// Lane gates (cones) and rooftop pads (cylinders) on composed box buildings (cubes).
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	Streamer->LaneGatePiece = Cone;
+	Streamer->LandingPadPiece = Cylinder;
+	Streamer->PadShare = 1.f;
+	Streamer->BoxPieces = Streamer->RoundPieces = Streamer->PrismPieces = { Cube };
+	Streamer->Zoning.TerraceShare = Streamer->Zoning.UpperShare = 0.f;
+	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Residential, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial, EKCDistrict::DataCenter })
+	{
+		FKCDistrictProfile& P = Streamer->Districts.Add(D);
+		P.Shapes = { EKCShape::Box };
+		P.ShapeShare = 1.f;
+		P.MaxHeight = 6000.f;
+	}
 	World->BeginPlay();
 	Streamer->UpdateAround(FVector(50000.f, 50000.f, 0.f), 0.f, 0);
 
@@ -1098,6 +1114,41 @@ bool FKCStreamerSkySignsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("every board is inside a main-street corridor"), OutOfStreet, 0);
 	TestEqual(TEXT("every board is at an air-traffic height"), WrongHeight, 0);
 	TestEqual(TEXT("boards face traffic both ways"), OneSided, 0);
+
+	// Gates: on a lane (SkywayLaneOffset from a main street's centre line), opening at a lane height.
+	// Pads: on a roof, nothing built through them.
+	TArray<FBox> Gates, Pads, Blocks;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		UStaticMesh* Mesh = Part ? Part->GetStaticMesh() : nullptr;
+		for (int32 i = 0; Part && (Mesh == Cone || Mesh == Cylinder || Mesh == Cube) && i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			(Mesh == Cone ? Gates : Mesh == Cylinder ? Pads : Blocks).Add(Mesh->GetBoundingBox().TransformBy(Xf));
+		}
+	}
+	int32 OffLane = 0, GateHeight = 0, Buried = 0;
+	for (const FBox& G : Gates)
+	{
+		const FVector C = G.GetCenter();
+		const float OffX = FMath::Abs(C.X - FMath::RoundToFloat(C.X / S) * S), OffY = FMath::Abs(C.Y - FMath::RoundToFloat(C.Y / S) * S);
+		OffLane += !(FMath::IsNearlyEqual(OffX, Streamer->SkywayLaneOffset, 1.f) || FMath::IsNearlyEqual(OffY, Streamer->SkywayLaneOffset, 1.f));
+		// The opening is centred 700 cm over the gate's base.
+		GateHeight += !Streamer->SkySignHeights.ContainsByPredicate([&](float H) { return FMath::IsNearlyEqual(G.Min.Z + 700.f, Streamer->GroundZ + H, 1.f); });
+	}
+	for (const FBox& P : Pads)
+	{
+		Buried += Blocks.ContainsByPredicate([&P](const FBox& B) { return B.Intersect(P.ExpandBy(-2.f)); })
+			|| !Blocks.ContainsByPredicate([&P](const FBox& B) { return FMath::IsNearlyEqual(B.Max.Z, P.Min.Z, 1.0); });
+	}
+	AddInfo(FString::Printf(TEXT("lane gates %d (off lane %d, wrong height %d), pads %d (not on a clear roof %d)"), Gates.Num(), OffLane, GateHeight, Pads.Num(), Buried));
+	TestTrue(TEXT("lane gates hang over the main streets"), Gates.Num() > 20);
+	TestEqual(TEXT("every gate sits on a lane"), OffLane, 0);
+	TestEqual(TEXT("every gate's opening is at a lane height"), GateHeight, 0);
+	TestTrue(TEXT("roofs get landing pads"), Pads.Num() > 5);
+	TestEqual(TEXT("every pad sits on a clear roof"), Buried, 0);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

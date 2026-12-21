@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "KC/KCCityBlockout.h"
+#include "KC/KCCityStreamer.h"
 #include "KC/KCShipPawn.h"
 
 AKCTrafficDirector::AKCTrafficDirector()
@@ -27,6 +28,93 @@ FVector AKCTrafficDirector::EvaluateLoop(const TArray<FVector>& Points, int32 Se
 	// Uniform Catmull-Rom: passes through every waypoint with a smooth tangent.
 	const float T2 = T * T, T3 = T2 * T;
 	return 0.5f * ((2.f * P1) + (-P0 + P2) * T + (2.f * P0 - 5.f * P1 + 4.f * P2 - P3) * T2 + (-P0 + 3.f * P1 - 3.f * P2 + P3) * T3);
+}
+
+void AKCTrafficDirector::SkywayLoop(int32 KX, int32 KY, int32 W, int32 H, float Spacing, float Height, float LaneOffset, float Step, TArray<FVector>& Out)
+{
+	Out.Reset();
+	const FVector2D Corners[4] = { FVector2D(KX, KY) * Spacing, FVector2D(KX + W, KY) * Spacing, FVector2D(KX + W, KY + H) * Spacing, FVector2D(KX, KY + H) * Spacing };
+	// Right of travel direction D is (-D.Y, D.X) (X forward, Y right); each leg runs LaneOffset to its right.
+	auto Right = [](const FVector2D& D) { return FVector2D(-D.Y, D.X); };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const FVector2D A = Corners[i], B = Corners[(i + 1) % 4], Prev = Corners[(i + 3) % 4];
+		const FVector2D In = (A - Prev).GetSafeNormal(), Dir = (B - A).GetSafeNormal();
+		// The corner where the offset lanes in and out meet, then points down the street.
+		Out.Emplace(A + (Right(In) + Right(Dir)) * LaneOffset, Height);
+		const float Length = FVector2D::Distance(A, B);
+		const int32 Steps = FMath::Max(1, FMath::RoundToInt(Length / FMath::Max(Step, 100.f)));
+		for (int32 s = 1; s < Steps; ++s)
+		{
+			Out.Emplace(A + Dir * (Length * s / Steps) + Right(Dir) * LaneOffset, Height);
+		}
+	}
+}
+
+bool AKCTrafficDirector::BuildSkywayRoute(FVehicle& V, float Radius, FRandomStream& Stream) const
+{
+	float Spacing = SkywaySpacing, Lane = LaneOffset;
+	TArray<float> Heights = SkywayHeights;
+	float GroundZ = 0.f;
+	// One source of truth for the lanes: the city streamer's main streets and air-traffic sign heights.
+	for (TActorIterator<AKCCityStreamer> It(GetWorld()); It; ++It)
+	{
+		Spacing = It->Zoning.MainStreetSpacing;
+		Lane = It->SkywayLaneOffset;
+		Heights = It->SkySignHeights;
+		GroundZ = It->GroundZ;
+		break;
+	}
+	if (Spacing <= 0.f || Heights.IsEmpty())
+	{
+		return false;
+	}
+	const FVector Parked = V.Actor->GetActorLocation();
+	const FVector Lift = Parked + FVector(0.f, 0.f, 3000.f);
+	if (!IsClear(Parked + FVector(0, 0, Radius + 200.f), Lift, Radius))
+	{
+		return false;
+	}
+	for (int32 Attempt = 0; Attempt < 24; ++Attempt)
+	{
+		// A block of streets within a few kilometres (wide enough to reach past a hand-built core).
+		const int32 W = Stream.RandRange(1, 3), H = Stream.RandRange(1, 3);
+		const int32 KX = FMath::FloorToInt(Parked.X / Spacing) + Stream.RandRange(-6, 5);
+		const int32 KY = FMath::FloorToInt(Parked.Y / Spacing) + Stream.RandRange(-6, 5);
+		TArray<FVector> Loop;
+		SkywayLoop(KX, KY, W, H, Spacing, GroundZ + Heights[Stream.RandRange(0, Heights.Num() - 1)], Lane, 25000.f, Loop);
+		bool bClear = true;
+		for (int32 i = 0; bClear && i < Loop.Num(); ++i)
+		{
+			bClear = IsClear(Loop[i], Loop[(i + 1) % Loop.Num()], Radius);
+		}
+		if (!bClear)
+		{
+			continue;
+		}
+		// Way in: up to a cruising height clear of whatever it parked under or among (lift-off height, then the
+		// altitude bands), across to above the lane, then straight down the open street into it.
+		TArray<double> Cruise = { Lift.Z };
+		for (const FVector2D& Band : AltitudeBands)
+		{
+			if (Band.Y > Lift.Z)
+			{
+				Cruise.Add(FMath::Max(Lift.Z, double(Band.X + Band.Y) * 0.5));
+			}
+		}
+		for (const double Z : Cruise)
+		{
+			const FVector Up(Lift.X, Lift.Y, Z), Above(Loop[0].X, Loop[0].Y, FMath::Max(Z, Loop[0].Z));
+			if (IsClear(Lift, Up, Radius) && IsClear(Up, Above, Radius) && IsClear(Above, Loop[0], Radius))
+			{
+				V.Approach = { Up, Above, Loop[0] };
+				V.Loop = MoveTemp(Loop);
+				V.ClimbTarget = Lift;
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 bool AKCTrafficDirector::IsClear(const FVector& From, const FVector& To, float Radius) const
@@ -124,6 +212,7 @@ void AKCTrafficDirector::BeginPlay()
 	}
 
 	FRandomStream Stream(Seed);
+	int32 OnSkyways = 0;
 	for (AStaticMeshActor* Actor : Found)
 	{
 		FVector Origin, Extent;
@@ -133,7 +222,9 @@ void AKCTrafficDirector::BeginPlay()
 		FVehicle V;
 		V.Actor = Actor;
 		FString Why;
-		if (!BuildRoute(V, Radius, Stream, Why))
+		const bool bSkyway = Stream.FRand() < SkywayShare && BuildSkywayRoute(V, Radius, Stream);
+		OnSkyways += bSkyway;
+		if (!bSkyway && !BuildRoute(V, Radius, Stream, Why))
 		{
 			UE_LOG(LogTemp, Display, TEXT("KC traffic: %s stays parked (%s)"), *Actor->GetActorNameOrLabel(), *Why);
 			continue;
@@ -144,7 +235,7 @@ void AKCTrafficDirector::BeginPlay()
 		Actor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
 		Vehicles.Add(V);
 	}
-	UE_LOG(LogTemp, Display, TEXT("KC traffic: %d of %d vehicles flying"), Vehicles.Num(), Found.Num());
+	UE_LOG(LogTemp, Display, TEXT("KC traffic: %d of %d vehicles flying, %d on skyway lanes"), Vehicles.Num(), Found.Num(), OnSkyways);
 }
 
 float AKCTrafficDirector::NoseYawFor(const AActor* Vehicle) const
@@ -219,6 +310,19 @@ void AKCTrafficDirector::Tick(float DeltaTime)
 			To = FMath::VInterpConstantTo(From, V.ClimbTarget, DeltaTime, V.Speed * 0.5f);
 			V.bClimbing = !To.Equals(V.ClimbTarget, 10.f);
 			Actor->SetActorLocation(To);
+			continue;
+		}
+		if (!V.Approach.IsEmpty())
+		{
+			// Skyways: across to above the lane's first point, then down into it, nose along the way it moves.
+			To = FMath::VInterpConstantTo(From, V.Approach[0], DeltaTime, V.Speed);
+			const FVector Dir = (V.Approach[0] - From).GetSafeNormal2D();
+			if (To.Equals(V.Approach[0], 10.f))
+			{
+				V.Approach.RemoveAt(0);
+			}
+			const FQuat Facing = Dir.IsNearlyZero() ? Actor->GetActorQuat() : FRotator(0.f, Dir.Rotation().Yaw, 0.f).Quaternion() * FRotator(0.f, V.NoseYaw, 0.f).Quaternion().Inverse();
+			Actor->SetActorLocationAndRotation(To, Facing);
 			continue;
 		}
 

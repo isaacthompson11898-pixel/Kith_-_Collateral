@@ -592,6 +592,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Sky Signs", meta = (Units = "cm"))
 	float SkySignSpacing = 20000.f;
 
+	/** Skyway lanes run this far right of each main street's centre line, at SkySignHeights (traffic flies them). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Skyways", meta = (Units = "cm"))
+	float SkywayLaneOffset = 1500.f;
+
+	/** Lane gate (open frame, opening centred 700 cm over its base, width along X): one per lane every LaneGateSpacing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Skyways")
+	TObjectPtr<UStaticMesh> LaneGatePiece;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Skyways", meta = (Units = "cm"))
+	float LaneGateSpacing = 50000.f;
+
+	/** Rooftop landing pad (origin at its base centre); goes on PadShare of composed buildings with a roof wide enough. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Skyways")
+	TObjectPtr<UStaticMesh> LandingPadPiece;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Skyways", meta = (ClampMin = "0", ClampMax = "1"))
+	float PadShare = 0.15f;
+
 	/** Puts the lamp lights on the lamps nearest View (lamps within LampLightRadius, closest first). */
 	void UpdateLampLights(const FVector& View);
 
@@ -667,6 +685,8 @@ private:
 	};
 
 	void LoadTile(const FIntPoint& Tile, bool bDetailed);
+	/** The tile's share of the skyway lane gates (lines on its -X and -Y edges). */
+	void BuildLaneGates(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	/** The tile's share of the air-traffic signs over the main streets (lines on its -X and -Y edges). */
 	void BuildSkySigns(const FIntPoint& Tile, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	/** The tile's share of the rail network: the lines on its -X and -Y edges and the station at its min corner. */
