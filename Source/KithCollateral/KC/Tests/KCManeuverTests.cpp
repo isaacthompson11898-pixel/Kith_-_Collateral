@@ -80,4 +80,26 @@ bool FKCBoostTankTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCJetpackTest, "KithCollateral.Maneuver.Jetpack",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCJetpackTest::RunTest(const FString& Parameters)
+{
+	// From a fall, thrust turns the character upward within about a second and never overshoots the climb speed.
+	float Z = -2000.f;
+	float TimeToClimb = -1.f;
+	for (int32 Frame = 0; Frame < 120; ++Frame)
+	{
+		Z = UKCManeuverComponent::StepJetpackZ(Z, 1200.f, 4000.f, 1.f / 60.f) - 1715.f / 60.f;	// gravity pulls each frame
+		if (TimeToClimb < 0.f && Z > 0.f)
+		{
+			TimeToClimb = Frame / 60.f;
+		}
+		TestTrue(TEXT("never faster than the climb speed"), Z <= 1200.f + 1.f);
+	}
+	TestTrue(TEXT("climbs out of a fall within a second"), TimeToClimb >= 0.f && TimeToClimb < 1.f);
+	TestTrue(TEXT("holds a steady climb against gravity"), Z > 1000.f);
+	return true;
+}
+
 #endif

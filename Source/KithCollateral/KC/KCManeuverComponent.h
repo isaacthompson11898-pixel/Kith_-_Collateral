@@ -40,6 +40,37 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Maneuver")
 	bool IsSprinting() const { return bWantsSprint && !IsCrouched(); }
 
+	/** Vertical speed after one jetpack step: eases towards ClimbSpeed at Acceleration. Pure so it can be tested. */
+	static float StepJetpackZ(float VelocityZ, float ClimbSpeed, float Acceleration, float DeltaTime);
+
+	/** Jetpack: while on, thrust lifts the character towards JetpackClimbSpeed and air control is high. */
+	UFUNCTION(BlueprintCallable, Category = "Maneuver")
+	void StartJetpack();
+
+	UFUNCTION(BlueprintCallable, Category = "Maneuver")
+	void StopJetpack();
+
+	UFUNCTION(BlueprintPure, Category = "Maneuver")
+	bool IsJetpacking() const { return bJetting; }
+
+	/** shortcut: endless fuel, no VFX/sound; add a fuel tank (like the ship's boost) and thruster FX when the jetpack is designed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (Units = "cm/s"))
+	float JetpackClimbSpeed = 1200.f;
+
+	/** Must beat gravity (about 1700 cm/s² on the template character) to climb from a fall. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0"))
+	float JetpackAcceleration = 4000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0", ClampMax = "1"))
+	float JetpackAirControl = 0.8f;
+
+	/** Held, like jump (Space still jumps from the ground; holding it keeps climbing). */
+	UPROPERTY(EditAnywhere, Category = "Maneuver|Keys")
+	FKey JetpackKey = EKeys::SpaceBar;
+
+	UPROPERTY(EditAnywhere, Category = "Maneuver|Keys")
+	FKey JetpackGamepadKey = EKeys::Gamepad_FaceButton_Bottom;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Tuning", meta = (ClampMin = "1.0"))
 	float SprintSpeedMultiplier = 1.75f;
 
@@ -102,10 +133,15 @@ private:
 	TObjectPtr<UInputAction> InteractAction;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> JetpackAction;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> ManeuverInput;
 
 	TWeakObjectPtr<APlayerController> BoundController;
 	float BaseWalkSpeed = 0.f;
 	bool bWantsSprint = false;
 	bool bWasCrouched = false;
+	bool bJetting = false;
+	float SavedAirControl = 0.f;
 };

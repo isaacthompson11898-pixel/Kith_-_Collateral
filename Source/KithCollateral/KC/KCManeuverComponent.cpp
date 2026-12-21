@@ -66,12 +66,15 @@ void UKCManeuverComponent::BeginPlay()
 	SprintAction = MakeAction(TEXT("IA_Sprint"));
 	CrouchAction = MakeAction(TEXT("IA_Crouch"));
 	InteractAction = MakeAction(TEXT("IA_Interact"));
+	JetpackAction = MakeAction(TEXT("IA_Jetpack"));
 	MappingContext->MapKey(SprintAction, SprintKey);
 	MappingContext->MapKey(SprintAction, SprintGamepadKey);
 	MappingContext->MapKey(CrouchAction, CrouchKey);
 	MappingContext->MapKey(CrouchAction, CrouchGamepadKey);
 	MappingContext->MapKey(InteractAction, InteractKey);
 	MappingContext->MapKey(InteractAction, InteractGamepadKey);
+	MappingContext->MapKey(JetpackAction, JetpackKey);
+	MappingContext->MapKey(JetpackAction, JetpackGamepadKey);
 
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
@@ -97,6 +100,47 @@ void UKCManeuverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		KCAnimVars::SetBool(GetOwner(), TEXT("IsCrouching"), bCrouched);
 		RefreshSpeed();
 	}
+
+	ACharacter* Character = bJetting ? GetCharacter() : nullptr;
+	if (UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr)
+	{
+		// Thrust lifts off the ground too: walking would zero the climb, so switch to falling first.
+		if (Movement->IsMovingOnGround())
+		{
+			Movement->SetMovementMode(MOVE_Falling);
+		}
+		Movement->Velocity.Z = StepJetpackZ(Movement->Velocity.Z, JetpackClimbSpeed, JetpackAcceleration, DeltaTime);
+	}
+}
+
+float UKCManeuverComponent::StepJetpackZ(float VelocityZ, float ClimbSpeed, float Acceleration, float DeltaTime)
+{
+	return FMath::FInterpConstantTo(VelocityZ, ClimbSpeed, DeltaTime, Acceleration);
+}
+
+void UKCManeuverComponent::StartJetpack()
+{
+	ACharacter* Character = GetCharacter();
+	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (bJetting || !Movement)
+	{
+		return;
+	}
+	bJetting = true;
+	SavedAirControl = Movement->AirControl;
+	Movement->AirControl = JetpackAirControl;
+}
+
+void UKCManeuverComponent::StopJetpack()
+{
+	ACharacter* Character = GetCharacter();
+	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (!bJetting || !Movement)
+	{
+		return;
+	}
+	bJetting = false;
+	Movement->AirControl = SavedAirControl;
 }
 
 void UKCManeuverComponent::HandleControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)
@@ -124,6 +168,8 @@ void UKCManeuverComponent::BindInput(APlayerController* PC)
 	ManeuverInput->BindAction(SprintAction, ETriggerEvent::Completed, this, &UKCManeuverComponent::StopSprint);
 	ManeuverInput->BindAction(CrouchAction, ETriggerEvent::Started, this, &UKCManeuverComponent::ToggleCrouch);
 	ManeuverInput->BindAction(InteractAction, ETriggerEvent::Started, this, &UKCManeuverComponent::Interact);
+	ManeuverInput->BindAction(JetpackAction, ETriggerEvent::Started, this, &UKCManeuverComponent::StartJetpack);
+	ManeuverInput->BindAction(JetpackAction, ETriggerEvent::Completed, this, &UKCManeuverComponent::StopJetpack);
 	PC->PushInputComponent(ManeuverInput);
 	BoundController = PC;
 }
@@ -148,8 +194,9 @@ void UKCManeuverComponent::UnbindInput()
 		ManeuverInput = nullptr;
 	}
 	BoundController.Reset();
-	// Leaving the body (e.g. boarding a ship) must not leave it stuck sprinting.
+	// Leaving the body (e.g. boarding a ship) must not leave it stuck sprinting or thrusting.
 	bWantsSprint = false;
+	StopJetpack();
 }
 
 void UKCManeuverComponent::RefreshSpeed()
