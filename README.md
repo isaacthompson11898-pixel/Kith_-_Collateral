@@ -5,3 +5,4 @@ Third-person sci-fi bounty-hunting game in Unreal Engine 5.8 (PC). Raised a thie
 - GDD: https://claude.ai/artifact/4ws47yTG9hrrXkNPFti5t7
 - Linear: team ISA, project "Kith & Collateral"
 - Production: Sand & Deliver studio kit (leads, contracts, gates, milestones), to be copied in at M0.
+- Morpheus (emergent world engine that generates the bounty board): `Morpheus/`, plan in `Morpheus/PLAN.md`.

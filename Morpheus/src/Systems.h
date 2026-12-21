@@ -1,0 +1,45 @@
+#pragma once
+// Internal: the engines and the helpers they share. Not part of the public surface.
+#include "morpheus/Simulation.h"
+
+#include <vector>
+
+namespace morpheus {
+namespace detail {
+
+// Engines, in tick order (Simulation::AdvanceShift).
+void Genesis(World& w);
+void TickEconomy(World& w);      // day start: production, consumption, wages, prices, purifiers, trade
+void TickNeeds(World& w);        // day start: eating, debt payments, grievance
+void TickPersonas(World& w);     // every shift: each persona picks one action
+void TickFactions(World& w);     // day start: dues, territory, cohesion, formation, fracture, succession
+void TickBounties(World& w);     // every shift: generate, validate, direct, run the board's lifecycle
+
+Invalid ValidateBounty(const World& w, const Bounty& b);
+PersonaId SpawnPersona(World& w, District d);  // a newborn or newcomer, no ties yet
+void FactionClash(World& w, PersonaId attacker, PersonaId target, EventId cause);
+
+// Shared helpers.
+EventId Emit(World& w, WorldEvent e);
+void Remember(World& w, Persona& p, MemoryKind kind, int32_t subject, float valence);
+RumourId StartRumour(World& w, Rumour r, const std::vector<PersonaId>& hearers, float fidelity);
+void Hear(World& w, Persona& listener, RumourId id, const Belief& belief);
+std::vector<PersonaId> Residents(const World& w, District d, PersonaId exclude = kNone);
+std::vector<PersonaId> PickResidents(World& w, District d, int count, PersonaId exclude = kNone);
+int MemberCount(const World& w, FactionId f);
+std::vector<PersonaId> Members(const World& w, FactionId f);
+float& Relation(World& w, FactionId a, FactionId b);
+/** Take a persona out of play (captured, dead, fled). Leaders leave their faction leaderless. */
+void RemoveFromPlay(World& w, PersonaId id, LifeState state);
+/** Close ties of the persona take a grudge against whoever took them (kRen or a rival hunter). */
+std::vector<EventId> SpreadGrudge(World& w, PersonaId victim, int32_t culprit, float weight, EventId cause);
+District Adjacent(World& w, District d);
+const std::string& NameOf(const World& w, PersonaId id);
+std::string FactionName(const World& w, FactionId id);
+std::string Narrate(const World& w, const WorldEvent& e);
+std::string RandomName(Rng& rng);
+std::vector<Fragment> PickFragments(World& w, const Persona& mark);
+int CountDecoys(const World& w, const Persona& mark, const std::vector<Fragment>& fragments);
+
+} // namespace detail
+} // namespace morpheus

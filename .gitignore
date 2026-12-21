@@ -15,6 +15,7 @@ Build/
 *.xcworkspace
 
 # Scratch
+/build/
 *.zip
 *.crdownload
 **/__pycache__/
