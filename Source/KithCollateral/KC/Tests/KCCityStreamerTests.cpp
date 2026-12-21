@@ -1369,4 +1369,93 @@ bool FKCStreamerNightGlowTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerEstateTest, "KithCollateral.Streamer.Estate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerEstateTest::RunTest(const FString& Parameters)
+{
+	// In a world where every low-city district is a park-topped terrace, and so a family estate.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	AStaticMeshActor* Ground = World->SpawnActor<AStaticMeshActor>(FVector(0.f, 0.f, -50.f), FRotator::ZeroRotator);
+	Ground->GetStaticMeshComponent()->SetStaticMesh(Cube);
+	Ground->SetActorScale3D(FVector(60000.f, 60000.f, 1.f));
+	AKCCityStreamer* Streamer = World->SpawnActor<AKCCityStreamer>();
+	Streamer->MetroEvery = Streamer->CommuterEvery = 0;
+	Streamer->PlayableArea = FBox2D(FVector2D(-3000000.f), FVector2D(3000000.f));
+	Streamer->LoadRadius = 300000.f;
+	Streamer->DeckPiece = Cube;
+	Streamer->Zoning.TerraceShare = 1.f;
+	Streamer->Zoning.TerraceFadeEnd = 3000000.f;
+	Streamer->Zoning.UpperShare = 0.f;
+	Streamer->Zoning.TopTowerShare = Streamer->Zoning.TopArenaShare = Streamer->Zoning.TopMarketShare = Streamer->Zoning.TopIndustrialShare = 0.f;
+	Streamer->Zoning.TopParkShare = 1.f;
+	Streamer->Zoning.TwoLevelShare = Streamer->Zoning.RampShare = 0.f;
+	for (const EKCDistrict D : { EKCDistrict::Core, EKCDistrict::Residential, EKCDistrict::Slum, EKCDistrict::Market, EKCDistrict::Industrial,
+		EKCDistrict::DataCenter, EKCDistrict::Park, EKCDistrict::Arena, EKCDistrict::Undercity })
+	{
+		Streamer->Districts.Add(D).bBuild = false;
+	}
+	// A hall (82 m) too big for any courtyard: the next hall that fits stands in for it.
+	UStaticMesh* Huge = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/EditorMeshes/EditorSkySphere.EditorSkySphere"));
+	Streamer->EstateHalls = { { Huge, 0.f }, { Sphere, 0.f } };
+	Streamer->EstateWings = { { Cylinder, 0.f } };
+	Streamer->EstateGate = { Cone, 0.f };
+	Streamer->EstatePlazaShare = Streamer->EstateTowerShare = 0.f;
+	World->BeginPlay();
+	Streamer->UpdateAround(FVector(900000.f, 0.f, 0.f), 0.f, 0);
+
+	int32 Gates = 0, Halls = 0, Wings = 0, OffDeck = 0, TooBig = 0;
+	TArray<FBox> Decks, HallBoxes;
+	for (const UActorComponent* Comp : Streamer->GetComponents())
+	{
+		const UHierarchicalInstancedStaticMeshComponent* Part = Cast<UHierarchicalInstancedStaticMeshComponent>(Comp);
+		for (int32 i = 0; Part && i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			const FBox Box = Part->GetStaticMesh()->GetBoundingBox().TransformBy(Xf);
+			if (Part->GetStaticMesh() == Cube)
+			{
+				Decks.Add(Box);
+				continue;
+			}
+			Gates += Part->GetStaticMesh() == Cone;
+			Halls += Part->GetStaticMesh() == Sphere;
+			TooBig += Part->GetStaticMesh() == Huge;
+			Wings += Part->GetStaticMesh() == Cylinder;
+			if (Part->GetStaticMesh() == Sphere)
+			{
+				HallBoxes.Add(Box);
+			}
+		}
+	}
+	// A deck top under the hall's centre at its floor (a lot takes the district at its own centre, so near a district
+	// boundary the district under a hall can be a neighbour's: check the deck itself, not the district).
+	for (const FBox& Hall : HallBoxes)
+	{
+		const FVector C = Hall.GetCenter();
+		OffDeck += !Decks.ContainsByPredicate([&](const FBox& D)
+		{
+			return C.X >= D.Min.X && C.X <= D.Max.X && C.Y >= D.Min.Y && C.Y <= D.Max.Y && FMath::IsNearlyEqual(D.Max.Z, Hall.Min.Z, 1.f);
+		});
+	}
+	AddInfo(FString::Printf(TEXT("estate courtyards %d, halls %d, wing pieces %d"), Gates, Halls, Wings));
+	TestTrue(TEXT("park-topped terraces became estates"), Gates > 0);
+	TestEqual(TEXT("every courtyard has a main hall and two side halls"), Halls, Gates * 3);
+	TestTrue(FString::Printf(TEXT("test hall is too big for a courtyard (%s)"), Huge ? *Huge->GetBoundingBox().GetSize().ToString() : TEXT("missing")), Huge && Huge->GetBoundingBox().GetSize().GetMin() > 8000.f);
+	TestEqual(TEXT("a hall too big for the yard is never placed"), TooBig, 0);
+	TestTrue(TEXT("wings close every courtyard (at least one a side)"), Wings >= Gates * 5);
+	TestEqual(TEXT("every hall stands on its deck"), OffDeck, 0);
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif

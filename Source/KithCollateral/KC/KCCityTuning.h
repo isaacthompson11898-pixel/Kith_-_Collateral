@@ -94,6 +94,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skyways") float SkywayLaneOffset = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skyways") float LaneGateSpacing = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skyways") float PadShare = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Estates") float EstatePlazaShare = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Estates") float EstateTowerShare = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skyways") float SkyTrafficRadius = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skyways") float SkyCarSpacing = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skyways") float SkyCarSpeed = 0.f;

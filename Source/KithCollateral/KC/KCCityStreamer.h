@@ -630,6 +630,31 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Skyways", meta = (ClampMin = "0", ClampMax = "1"))
 	float PadShare = 0.15f;
 
+	/** Family estates: with halls set, every park-topped terrace becomes a walled compound instead of an empty deck. Each
+	 *  lot is a courtyard facing -Y: wings round the edge, the gate in the middle of the -Y side, a main hall at the back
+	 *  and side halls where there's room. Pieces keep their own size (wings stretch a little to close the edge); Yaw turns
+	 *  a mesh so its length runs along X and its front faces -Y. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Estates")
+	TArray<FKCCityAttachment> EstateHalls;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Estates")
+	TArray<FKCCityAttachment> EstateWings;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Estates")
+	FKCCityAttachment EstateGate;
+
+	/** Stands alone in the middle of a plaza lot. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Estates")
+	TArray<FKCCityAttachment> EstatePavilions;
+
+	/** Share of estate lots left as open plazas (walled, a pavilion in the middle, no halls). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Estates", meta = (ClampMin = "0", ClampMax = "1"))
+	float EstatePlazaShare = 0.25f;
+
+	/** Share of estate lots given one core-district tower instead of a courtyard. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Estates", meta = (ClampMin = "0", ClampMax = "1"))
+	float EstateTowerShare = 0.08f;
+
 	/** Ambient air traffic (instanced, worked out from the clock like the trains): streams of cars down both skyway lanes of
 	 *  every main street at each SkySignHeights, and cars landing on, parking at and leaving the rooftop pads. Yaw is the
 	 *  mesh's nose direction (90 = nose along +Y). Empty = none. */
@@ -802,6 +827,8 @@ private:
 	void BuildServiceYard(const FBox2D& Yard, float BaseZ, float HeightCap, const FKCDistrictProfile& Rules, int32 Seed,
 		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	void AddDetail(UStaticMesh* Mesh, const FTransform& Transform, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
+	/** One estate courtyard on Lot at BaseZ (see EstateHalls); rolls come from the lot's own stream. */
+	void BuildEstate(const FBox2D& Lot, float BaseZ, FRandomStream& Rolls, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	void DressShape(TConstArrayView<FKCShapePart> Parts, const FVector& Ground, float HeightCap, const FKCDistrictProfile& Rules,
 		TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into);
 	void DressStreet(const FBox2D& Lot, const FBox2D& Inner, float BaseZ, float HeightCap, const FKCDistrictProfile& Rules,

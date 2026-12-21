@@ -1690,6 +1690,108 @@ void AKCCityStreamer::AddBox(UStaticMesh* Mesh, const FBox& World, TMap<UStaticM
 	Component->AddInstance(FTransform(FQuat::Identity, World.GetCenter() - Bounds.GetCenter() * Scale, Scale), /*bWorldSpace=*/true);
 }
 
+void AKCCityStreamer::BuildEstate(const FBox2D& Lot, float BaseZ, FRandomStream& Rolls, TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*>& ByMesh, FTile& Into)
+{
+	constexpr float MinLot = 3000.f, Gap = 300.f, Avenue = 1000.f;
+	// Every roll is drawn whether or not its piece fits, so one lot's fit never reshuffles the rest.
+	const bool bPlaza = Rolls.FRand() < EstatePlazaShare;
+	auto Pick = [&Rolls](const TArray<FKCCityAttachment>& From) { const int32 Roll = Rolls.RandRange(0, 9999); return From.Num() > 0 ? &From[Roll % From.Num()] : nullptr; };
+	const FKCCityAttachment* Wing = Pick(EstateWings);
+	const int32 MainRoll = Rolls.RandRange(0, 9999);
+	const int32 SideRolls[2] = { Rolls.RandRange(0, 9999), Rolls.RandRange(0, 9999) };
+	const int32 PavilionRoll = Rolls.RandRange(0, 9999);
+	if (Lot.GetSize().GetMin() < MinLot)
+	{
+		return;
+	}
+	auto LengthOnX = [](const FKCCityAttachment& A) { return FMath::Abs(FMath::Cos(FMath::DegreesToRadians(A.Yaw))) > 0.5f; };
+	// (length, depth, height) of a piece once its Yaw has laid its length along X.
+	auto Foot = [&](const FKCCityAttachment* A)
+	{
+		const FVector S = A && A->Mesh ? A->Mesh->GetBoundingBox().GetSize() : FVector::ZeroVector;
+		return !A || LengthOnX(*A) ? S : FVector(S.Y, S.X, S.Z);
+	};
+	// Turn 0 leaves the front facing -Y; Length <= 0 keeps the piece's own length.
+	auto Put = [&](const FKCCityAttachment* A, const FVector2D& At, float Turn, float Length)
+	{
+		if (!A || !A->Mesh)
+		{
+			return;
+		}
+		FKCShapePart Part;
+		Part.Size = A->Mesh->GetBoundingBox().GetSize();
+		if (Length > 0.f)
+		{
+			(LengthOnX(*A) ? Part.Size.X : Part.Size.Y) = Length;
+		}
+		Part.Center = FVector(At, Part.Size.Z * 0.5f);
+		Part.Yaw = A->Yaw + Turn;
+		PlaceParts(MakeArrayView(&Part, 1), FVector(0.f, 0.f, BaseZ), A->Mesh, ByMesh, Into);
+	};
+	// Wings end to end from From to To, stretched along their length only as much as closes the run.
+	const FVector WingFoot = Foot(Wing);
+	auto Run = [&](const FVector2D& From, const FVector2D& To, float Turn)
+	{
+		const float Length = FVector2D::Distance(From, To);
+		if (WingFoot.X < 1.f || Length < Gap)
+		{
+			return;
+		}
+		const int32 Count = FMath::Max(1, FMath::RoundToInt32(Length / WingFoot.X));
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Put(Wing, FMath::Lerp(From, To, (Index + 0.5f) / Count), Turn, Length / Count);
+		}
+	};
+	const float Half = WingFoot.Y * 0.5f;
+	const FVector GateFoot = Foot(&EstateGate);
+	const double MidX = Lot.GetCenter().X;
+	// Fronts face the courtyard; the gate faces out over the -Y edge with wings either side of it.
+	Put(&EstateGate, FVector2D(MidX, Lot.Min.Y + GateFoot.Y * 0.5f), 0.f, 0.f);
+	Run(FVector2D(Lot.Min.X, Lot.Min.Y + Half), FVector2D(MidX - GateFoot.X * 0.5f, Lot.Min.Y + Half), 180.f);
+	Run(FVector2D(MidX + GateFoot.X * 0.5f, Lot.Min.Y + Half), FVector2D(Lot.Max.X, Lot.Min.Y + Half), 180.f);
+	Run(FVector2D(Lot.Min.X, Lot.Max.Y - Half), FVector2D(Lot.Max.X, Lot.Max.Y - Half), 0.f);
+	Run(FVector2D(Lot.Min.X + Half, Lot.Min.Y + WingFoot.Y), FVector2D(Lot.Min.X + Half, Lot.Max.Y - WingFoot.Y), 90.f);
+	Run(FVector2D(Lot.Max.X - Half, Lot.Min.Y + WingFoot.Y), FVector2D(Lot.Max.X - Half, Lot.Max.Y - WingFoot.Y), 270.f);
+
+	const FBox2D Yard = Lot.ExpandBy(-(WingFoot.Y + Gap));
+	// The rolled piece if it fits in MaxX by MaxY (length along X), else the next one that does, else none.
+	auto Fit = [&](const TArray<FKCCityAttachment>& From, int32 Roll, double MaxX, double MaxY) -> const FKCCityAttachment*
+	{
+		for (int32 K = 0; K < From.Num(); ++K)
+		{
+			const FKCCityAttachment* A = &From[(Roll + K) % From.Num()];
+			const FVector F = Foot(A);
+			if (A->Mesh && F.X <= MaxX && F.Y <= MaxY)
+			{
+				return A;
+			}
+		}
+		return nullptr;
+	};
+	// Main hall at the back facing the gate (most yards are too small for the big halls, so the next that fits stands
+	// in); a plaza, or a yard no hall fits, gets a pavilion in the middle instead.
+	const FKCCityAttachment* Main = bPlaza ? nullptr : Fit(EstateHalls, MainRoll, Yard.GetSize().X, Yard.GetSize().Y - Gap);
+	if (!Main)
+	{
+		Put(Fit(EstatePavilions, PavilionRoll, Yard.GetSize().X, Yard.GetSize().Y), Yard.GetCenter(), 0.f, 0.f);
+		return;
+	}
+	const FVector MainFoot = Foot(Main);
+	Put(Main, FVector2D(MidX, Yard.Max.Y - MainFoot.Y * 0.5f), 0.f, 0.f);
+	// A hall each side of the avenue in front of it where both fit (turned, so their length runs along Y).
+	const double Front = Yard.Max.Y - MainFoot.Y - Gap;
+	const double SideWidth = (Yard.GetSize().X - Avenue) * 0.5, SideLength = Front - Yard.Min.Y;
+	const FKCCityAttachment* Sides[2] = { Fit(EstateHalls, SideRolls[0], SideLength, SideWidth), Fit(EstateHalls, SideRolls[1], SideLength, SideWidth) };
+	if (Sides[0] && Sides[1])
+	{
+		const FVector A = Foot(Sides[0]), B = Foot(Sides[1]);
+		const double Y = (Yard.Min.Y + Front) * 0.5;
+		Put(Sides[0], FVector2D(Yard.Min.X + A.Y * 0.5f, Y), 90.f, 0.f);
+		Put(Sides[1], FVector2D(Yard.Max.X - B.Y * 0.5f, Y), 270.f, 0.f);
+	}
+}
+
 void AKCCityStreamer::LoadTile(const FIntPoint& Tile, bool bDetailed)
 {
 	FTile& Loaded = Tiles.Add(Tile);
@@ -2094,11 +2196,29 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile, bool bDetailed)
 
 		// The layer on Base (the ground district, or the lower terrace's top), unless the upper layer's ramp or
 		// through-tower takes the lot there.
+		// Family estate: a park-topped terrace is a walled compound, with the odd core tower among the courtyards.
+		const bool bEstateLower = bLower && Cell.Top == EKCDistrict::Park && EstateHalls.Num() > 0;
+		auto Estate = [&](const FBox2D& Area, float AtZ, float Limit)
+		{
+			FRandomStream Rolls(HashCombine(GetTypeHash(Area.Min), Seed));
+			if (Rolls.FRand() < EstateTowerShare)
+			{
+				BuildLayer(Area, RulesFor(EKCDistrict::Core), AtZ, Limit, Out, false, nullptr);
+			}
+			else
+			{
+				BuildEstate(Area, AtZ, Rolls, ByMesh, Loaded);
+			}
+		};
 		const bool bUpperClaims = bUpper && bBaseFree && (bUpThrough || bUpRamp);
 		if (bBaseFree && !bUpperClaims)
 		{
 			const FKCDistrictProfile& Here = bLower ? Top : Rules;
-			if ((bLower ? bTopBuild : bBuild) && Here.bBuild)
+			if (bEstateLower)
+			{
+				Estate(Lot, Base, Room(Base, FMath::Min(Cap, RulesFor(EKCDistrict::Core).MaxHeight)));
+			}
+			else if ((bLower ? bTopBuild : bBuild) && Here.bBuild)
 			{
 				BuildLayer(Lot, Here, Base, Room(Base, FMath::Min(Cap, Here.MaxHeight)), Out, true, &UnderUpper);
 			}
@@ -2119,7 +2239,11 @@ void AKCCityStreamer::LoadTile(const FIntPoint& Tile, bool bDetailed)
 			// The upper district on the part of the deck over this lot.
 			const FBox2D UpLot(FVector2D(FMath::Max(Lot.Min.X, Plan.Upper.Min.X), FMath::Max(Lot.Min.Y, Plan.Upper.Min.Y)),
 				FVector2D(FMath::Min(Lot.Max.X, Plan.Upper.Max.X), FMath::Min(Lot.Max.Y, Plan.Upper.Max.Y)));
-			if (!bUpStair && !bThroughBuilt && bUpTopBuild && UpTop.bBuild && UpLot.GetSize().GetMin() > 1000.f)
+			if (!bUpStair && !bThroughBuilt && Cell.UpperTop == EKCDistrict::Park && EstateHalls.Num() > 0)
+			{
+				Estate(UpLot, UpperDeckTop, FMath::Min(Cap, RulesFor(EKCDistrict::Core).MaxHeight));
+			}
+			else if (!bUpStair && !bThroughBuilt && bUpTopBuild && UpTop.bBuild && UpLot.GetSize().GetMin() > 1000.f)
 			{
 				BuildLayer(UpLot, UpTop, UpperDeckTop, FMath::Min(Cap, UpTop.MaxHeight), Out, true, nullptr);
 			}
