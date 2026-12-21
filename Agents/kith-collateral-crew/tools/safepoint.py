@@ -44,7 +44,7 @@ MAX_FILE_BYTES = 200 * 1024 * 1024  # skip anything bigger (warned), keeps zips 
 CREW_PATHS = [
     "orders", "reports", "runs", "contracts", "STATUS.md", "PLAYTEST_LOG.md", "config.md",
     "CLAUDE.md", "README.md", "DIRECTOR.md", "tools", "gdd", "install-agents", "content_pipeline", ".claude",
-    "knowledge", "leads", "jobs", "packages", "events", ".mcp.json",
+    "knowledge", "leads", "jobs", "packages", "events", "boardroom", ".mcp.json",
 ]
 ROOT_PATHS = [
     "Source", "Config", "Docs/Content", "Content/Data", "Content/UI", "Content/Input",

@@ -8,3 +8,4 @@ The Sand & Deliver studio kit (Producer + leads + subcontractors, contracts, saf
 - Unreal MCP runs on port **8010** for this project (`.mcp.json`).
 - GDD: `gdd/MASTER_GDD.md` (export of https://claude.ai/artifact/4ws47yTG9hrrXkNPFti5t7).
 - Start: `Plan M0`.
+- Boardroom: `Board sprint|feature|decision <topic>` opens a meeting where the leads speak for their departments; `Resolve BR-xxxx: <decision>` logs it (`boardroom/README.md`).

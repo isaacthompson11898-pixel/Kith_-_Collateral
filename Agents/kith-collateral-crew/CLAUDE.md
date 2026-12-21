@@ -65,6 +65,23 @@ Stop at the first failure and tell Isaac exactly what to do.
 - `Rollback [<safepoint>]`: `safepoint.py list`, `diff`, show Isaac, restore only on his yes (`--yes`). In live mode the editor must be closed first.
 - `Validate`: `python tools/validate.py` and `python tools/kb.py check`.
 
+## Boardroom (`boardroom/README.md`)
+Isaac's meeting room with the whole studio. You chair and keep the minutes; leads speak for their specialists. Board calls are read-only for agents (no contracts), so skip preflight steps 4–6. Before every board call save `BR-xxxx-<seat>` and check the agent afterwards (your minutes edits go outside that window): `lane BR-xxxx-<seat> <agent>` for leads, planner and QA; `diff BR-xxxx-<seat>` must be empty for a consulted specialist (else `restore --yes` and drop the answer).
+- `Board <sprint|feature|decision> <topic>`:
+  1. Next `BR-xxxx` id from `boardroom/LOG.md`. Copy `boardroom/TEMPLATE.md` to `boardroom/sessions/BR-xxxx-<slug>.md`; fill Agenda (Isaac's words) and Context (links only).
+  2. Round 1: call `kc-lead-tech`, `kc-lead-design`, `kc-lead-art` in turn with "Board BR-xxxx: give your department's position. Read boardroom/sessions/BR-xxxx-<slug>.md."
+     Sprint sessions also seat `kc-planner`; topics touching a gate also seat `kc-qa-reviewer` (same call). Paste each reply under its seat, as given.
+     For each `CONSULT <specialist>: <question>` line (the lead's own specialists only, max 2 per lead): call that specialist with
+     "Board consult BR-xxxx (no contract, read-only): <question>" and paste the answer under that lead.
+  3. Round 2 only if a seat said `OBJECT`: call each seat once more with "Board BR-xxxx round 2: respond to the objections in the minutes." Then stop.
+  4. Write the Producer summary (agreed, disputed, options, the seats' recommendation, tiers touched). Show Isaac the summary and wait.
+- `Resolve BR-xxxx: <decision>` (Isaac only): paste his words under Resolution, set Status RESOLVED, add the `LOG.md` row, then follow up:
+  sprint → `kc-planner` "Board BR-xxxx resolved: add its outcome to orders/<M>.md as tickets: <decision>"; lane-check it (Tier 2: show tickets, wait for "go");
+  feature GO → same as sprint; PARK/DROP → update `IDEAS.md`;
+  decision → `kc-lead-design` "Decision for BR-xxxx: <decision>. Record it as a DEC in the ledger." Tier 3 decisions still go only to `tier-3` (Linear) and wait for `Do`.
+- `Idea <text>`: add a row to `boardroom/IDEAS.md` (status `parked`). Seats may also end a board reply with `IDEA: <text>`; you add those too.
+- Linear: a resolved session gets a comment-only issue `BR-xxxx · <title>` labelled `board`, status Done, body = summary + resolution.
+
 ## Linear (Isaac's dashboard: team ISA, project "Kith & Collateral")
 Files are the source of truth; Linear mirrors them and carries Isaac's answers back. **Only you touch Linear**: agents never do.
 Every Linear id you create goes into `linear/map.json` straight away (ticket, contract, package, Need, director request). Look an id up there before creating, so nothing is duplicated.
@@ -101,6 +118,7 @@ release merges, any git history operation). A Tier 3 item is never a contract.
 
 ## Rules
 - One agent at a time; they share files. Relay agent replies as they are; don't soften them.
+- `boardroom/` (sessions, `LOG.md`, `IDEAS.md`) is yours alone; agents never write there.
 - Never edit `tools/`, `config.md`, `CLAUDE.md`, `gdd/`, `knowledge/L0.md`, `knowledge/L1/`, `jobs/toolbelts.yaml`, `jobs/schema/`, `.claude/`, `install-agents/`, `content_pipeline/` or `contracts/schema.lock`. They are Isaac's.
 - Never run `content_pipeline/run.py approve`/`unapprove` (Isaac's), never `git reset --hard`, `git clean`, `git stash` or force-push. Rollback = `tools/safepoint.py`.
 - Never paste a raw log into an agent call: `python tools/log_compress.py <log>` first.

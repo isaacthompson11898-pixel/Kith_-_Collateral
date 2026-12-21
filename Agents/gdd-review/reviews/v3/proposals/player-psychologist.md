@@ -1,0 +1,10 @@
+# Player Psychologist — fix proposals
+
+## Disputes
+- **PP-D1 Downed state:** 45 s, shown as a countdown ring on the mark. At 0 the mark does not flee. They stand, are Free again at 50% of their flee speed for 10 s (a visible "limping" window), then normal. Binding needs 2 s of proximity and a hold prompt. Rivals ignore downed marks. Rationale: a long, readable window forgives accidents; a limp (not a full recovery) keeps tension and avoids a silent reset.
+- **PP-D2 Fees past the 20% cap:** The overflow is waived, but the HUD shows a "forgiven ₡X" line on the fail screen. Each waived fee also costs 1 Standing step with the posting organisation (the Ledger for street bounties). Rationale: the player must see that the miss was noticed, and Standing keeps late-tranche failure meaningful without raising the debt.
+- **PP-D3 Ledger clock in M1:** In, as a plain timer. One assigned contract fires at 18-24 real minutes, only on the first board bounty, and escalates only to the Day 2 line. There is no rival hunter and no fee in M1. The clock pauses during a chase or infiltration. Rationale: it is the only hunt pressure, and a no-fee version tests that pressure without the feeling of being punished.
+
+## Lane fixes
+- **PP-1 Terms and mark-state readability.** Rule: the HUD tag shows a terms icon (alive, dead, either) and a state word (FREE, DOWNED, BOUND). The state word changes colour and shape, not colour alone. Prompts: "DOWNED: bind to deliver" (alive-only) and "hold to execute" (1.5 s, with a confirm) for the execute input. Board cards show the same icon. Closes: the unreadable downed state and the invisible terms (F1).
+- **PP-2 Locate feedback and the chase search timer.** Rule: one witness clue shrinks the zone by 40% with a visible pulse of the new radius. When line of sight is lost, a last-seen ghost stays 8 s. The search timer lasts 20 s, shown as a draining ring on the ghost. The mark is lost when it expires. Closes: the Locate gap (no shrink feedback) and the undefined search timer and ghost.

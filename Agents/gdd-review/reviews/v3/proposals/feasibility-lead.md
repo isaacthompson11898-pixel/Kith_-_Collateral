@@ -1,0 +1,10 @@
+# Feasibility Lead — fix proposals
+
+## Disputes
+- **FL-D1 Downed state:** Downed lasts 30 s (one float, `DownedSeconds`). At 0 the mark stands at 25% health and flees to the nearest escape point (normal chase rules). Rivals can bind a downed mark, but M1 has no rival AI, so this is a rule for later. Rationale: it matches the 20 s and 60 s camps and uses the same flee StateTree branch, with no new AI.
+- **FL-D2 Fees past the 20% cap:** The cap is per tranche: `AddedDebtThisTranche` is capped at 20% of that tranche and the rest is waived. The HUD shows a "waived" line. No Standing cost in M1. Rationale: it is one integer and one HUD row, and Standing is a new system.
+- **FL-D3 Ledger clock in M1:** Out of the clock and rival AI. In as a 1-roll stub: when a board contract is accepted, set `Deadline = 20 real min`. On expiry a seeded roll (40%) marks it "taken by rival", charges the 10% timeout fee and removes the board card. The timer pauses during a chase. Rationale: it is about 40 lines on the board subsystem, it gives the hunt pressure, and no off-screen mark state is needed.
+
+## Lane fixes
+- **FL-1 M1 crowd and identify fallback:** The Foundation street spawns 200 plain `ACharacter` actors (not Mass), 8 clothing variants (coat colour x hat or silhouette), on ZoneGraph-free spline lanes. Per bounty, 1 mark and 6 decoys are chosen from 8 variants. 3 decoys match 1 fragment and 3 match 2 fragments. The mark matches all 3. A scan is a trace hold of 1.5 s, range 20 m, and a decoy scan adds +15 alert. Cull to 60 live actors within 60 m and pool the rest. Closes the crowd promotion blocker and the unsourced variant art, because variants are material parameters on one MetaHuman preset.
+- **FL-2 Locate data model and deliver intercept:** `FClue {Type=Witness, ZoneRadiusMul=0.6}`. The district search zone starts at 150 m radius. Each of 2 witnesses (found by interacting, 5 s dialogue) multiplies the radius by 0.6, down to 54 m. Deliver intercept is a single roll at the half-way point of the route: 30% chance 2 crew spawn (HP 40, 8 s breakaway), 0% on Heat 0. Closes the Locate gap and the Deliver gap with no rival AI.

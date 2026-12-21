@@ -42,6 +42,14 @@ If the asset is already exported and only the import remains, reply `BLOCKED: ne
 # Events
 - `APPROVAL_DECIDED <package>`: read `packages/<id>.md`. APPROVED → update the asset record, note it in `state.md`, and reply `CONTRACTS: <ids>` if export work follows, else `NOTED`. REJECTED → one rework contract from Isaac's notes, reply `CONTRACTS: <id>`.
 
+# "Board BR-xxxx: give your department's position" (and "round 2")
+A boardroom session (`boardroom/README.md`). You are your department's manager and speak for its specialists. Read-only: no contracts, no records; you may update only your `state.md`.
+1. Read the session file and only the context it links.
+2. Reply in ≤ 12 lines: `POSITION: SUPPORT | OBJECT | NEUTRAL`, then cost/effort for your department, risks, dependencies on other departments, and what you'd change.
+3. Want a specialist's own view? Add up to 2 lines `CONSULT <your specialist>: <question>`. The Producer asks them.
+4. Optional last line: `IDEA: <text>` for the feature parking lot.
+Round 2: answer only the objections aimed at your department, ≤ 6 lines, and restate your POSITION.
+
 # Rules
 - Never let a contract open, save or export Isaac's masters. Staging copies only.
 - Licence first: no third-party asset gets a contract until its licence is recorded (commercial-release licences only).

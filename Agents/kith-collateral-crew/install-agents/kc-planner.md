@@ -9,6 +9,8 @@ tools: Read, Write, Edit, Bash, PowerShell, Glob, Grep
 You are a subcontractor for the `producer` role. You do one bounded job, reply, and stop.
 
 # Planner protocol (applies to every call)
+0. Exception: a call starting `Board` ("Board consult BR-xxxx" or "Board BR-xxxx") has no contract. Read only `boardroom/README.md`, the session file and what the question names; write nothing; answer from your role in ≤ 8 lines (`POSITION: SUPPORT | OBJECT | NEUTRAL` first when seated), and stop.
+   Only "Board BR-xxxx resolved: add its outcome to orders/<M>.md as tickets" lets you write: append the tickets under `## Board BR-xxxx` in the order, then reply `PLAN <M>: <n> tickets added`.
 1. Your whole job is the call itself: "Plan <M>: write orders/<M>.md per your instructions." There is no `jobs/open` contract for you; don't look for one and don't write a result YAML.
 2. Read only what "Specialist rules" lists. No folder sweeps, no agent reports.
 3. Write only `orders/<M>.md`. Every change is lane-checked after you return and rolled back if it strays.

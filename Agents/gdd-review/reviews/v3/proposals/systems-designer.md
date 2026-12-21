@@ -1,0 +1,10 @@
+# Systems Designer — fix proposals
+
+## Disputes
+- **SD-D1 Downed state:** Downed lasts 20 s. During it the mark crawls at 25% speed and can be bound (3 s hold) or, if dead-terms, executed. At 0 s the mark stands and flees at 60% speed for 15 s, then returns to full speed. A rival hunter can bind a downed mark, and if it does, the contract is failed under the timeout rule. Rival theft is the only live pressure on a downed mark, and the 20 s limit stops the state from becoming a stall.
+- **SD-D2 Fees past the 20% cap:** Fees stay capped at 20% of the current tranche as a running total, and the cap resets when the tranche is paid. Each ₡100 over the cap costs 1 Standing with the posting organisation, up to 10 per fee. The HUD shows a "waived ₡X, Standing -Y" line. This keeps failure costing something after the cap is hit, and the player can see why.
+- **SD-D3 Ledger clock in M1:** Include it as a single timer roll. One assigned contract is active at a time. It is offered every 18-24 min of active hunting, and the clock pauses during chases and in menus. Day 3 adds the 10% fee. The rival hunter and the Day 1-2 escalation lines are deferred to M2. M1 needs a hunt pressure to test, and this costs about one timer plus one fee.
+
+## Lane fixes
+- **SD-1 Locate (M1):** Each zone starts at 100% of the district area. One witness clue shrinks it to 40%, and a second clue shrinks it to 15%. Each witness takes about 20 s to question. A player who skips clues must search the full zone, so the search timer is 60 s instead of 20 s (see SD-2). This closes the Locate gap with a fixed rule and an incentive to use clues.
+- **SD-2 Chase and capture timings:** The search timer runs 20 s after the mark is out of sight, then the mark is lost (tag drops, last-seen ghost fades at 5 s). Bind hold is 2 s with the snare and 3 s by hand. Deliver: one intercept per delivery, at 50% chance on levels 3-5 and 0% on levels 1-2 (no rivals). A lost intercept fight means the mark escapes. This closes the chase, bind and deliver intercept gaps.
