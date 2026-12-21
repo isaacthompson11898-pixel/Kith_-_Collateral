@@ -47,7 +47,12 @@ public:
 	 *  speed (Iron Man), banked into turns. Pure so it can be tested. */
 	static FVector2D FlightLean(float HorizontalSpeed, float YawRate, float FullLeanSpeed, float MaxLean, float MaxBank);
 
-	/** Jetpack thrust (held): takes off into flight and climbs; releasing hovers. */
+	/** Free fall step: caps the fall at the belly (or dive) terminal speed and, diving, glides towards Forward * GlideSpeed. Pure so it can be tested. */
+	static FVector StepSkydive(const FVector& Velocity, const FVector& Forward, bool bDive, float BellyTerminal, float DiveTerminal,
+		float GlideSpeed, float GlideAcceleration, float DeltaTime);
+
+	/** Jetpack (pressed): in the air, a burst upward to clear an obstacle, like a double jump (JetpackBursts per airtime).
+	 *  In fly mode, held, it climbs. */
 	UFUNCTION(BlueprintCallable, Category = "Maneuver")
 	void StartJetpack();
 
@@ -78,6 +83,45 @@ public:
 	/** Must beat gravity (about 1700 cm/s² on the template character) to climb from a fall. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0"))
 	float JetpackAcceleration = 4000.f;
+
+	/** Jetpack burst: upward speed it gives, and how many per jump (refilled on landing). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (Units = "cm/s"))
+	float JetpackBurstSpeed = 1400.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (ClampMin = "0"))
+	int32 JetpackBursts = 2;
+
+	/** Free fall: falling faster than this turns into a belly-down skydive with full air control. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Skydive", meta = (Units = "cm/s"))
+	float SkydiveStartSpeed = 1500.f;
+
+	/** Belly-down fall speed: floatier than a dive. The engine's default physics volume caps any fall at 4000 cm/s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Skydive", meta = (Units = "cm/s"))
+	float SkydiveTerminalSpeed = 3000.f;
+
+	/** How fast you can steer sideways belly-down. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Skydive", meta = (Units = "cm/s"))
+	float SkydiveSteerSpeed = 1000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Skydive", meta = (ClampMin = "0", ClampMax = "1"))
+	float SkydiveAirControl = 1.f;
+
+	/** Head dive (forward held while skydiving): faster fall and a forward glide. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Skydive", meta = (Units = "cm/s"))
+	float DiveTerminalSpeed = 4000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Skydive", meta = (Units = "cm/s"))
+	float DiveGlideSpeed = 2500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Skydive", meta = (ClampMin = "0"))
+	float DiveGlideAcceleration = 1500.f;
+
+	/** Body pitch: belly down when skydiving, head down when diving (degrees forward from upright). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Skydive", meta = (Units = "deg"))
+	float SkydiveLean = 85.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Skydive", meta = (Units = "deg"))
+	float DiveLean = 140.f;
 
 	/** Flying-car handling: WASD cruise speed, how fast it gets there, and how gently it glides to a stop. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Jetpack", meta = (Units = "cm/s"))
@@ -183,6 +227,11 @@ private:
 	bool bWasCrouched = false;
 	bool bJetting = false;
 	bool bFlying = false;
+	int32 BurstsUsed = 0;
+	// Free fall state, and the air control outside it.
+	bool bSkydiving = false;
+	bool bDiving = false;
+	float SavedAirControl = 0.f;
 	// Movement settings outside flight, restored on landing.
 	float SavedMaxFlySpeed = 0.f;
 	float SavedBrakingFlying = 0.f;

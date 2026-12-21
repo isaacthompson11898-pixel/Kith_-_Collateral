@@ -111,12 +111,42 @@ void UKCManeuverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	{
 		return;
 	}
-	// Thrust or boost takes off into flight. Flying mode has no gravity and keeps the anim BP on its standing / moving
+	// Fly mode starts with sprint in the air. Flying mode has no gravity and keeps the anim BP on its standing / moving
 	// states instead of the fall pose; flight ends on crouch (engines cut) or when leaving the body.
 	const bool bBoosting = IsJetBoosting();
-	if ((bJetting || bBoosting) && !bFlying)
+	if (bBoosting && !bFlying)
 	{
 		EnterFlight();
+	}
+	if (Movement->IsMovingOnGround())
+	{
+		BurstsUsed = 0;
+	}
+	// Free fall: once falling fast, a belly-down skydive with full air control; forward input dives head first.
+	const bool bFreeFall = !bFlying && Movement->IsFalling() && Movement->Velocity.Z < -SkydiveStartSpeed;
+	if (bFreeFall != bSkydiving)
+	{
+		bSkydiving = bFreeFall;
+		if (bSkydiving)
+		{
+			SavedAirControl = Movement->AirControl;
+			Movement->AirControl = SkydiveAirControl;
+		}
+		else
+		{
+			Movement->AirControl = SavedAirControl;
+			RefreshSpeed();
+		}
+	}
+	// Dive on forward input relative to the camera (W), not the body, which turns to face any input.
+	const FVector CameraForward = FRotator(0.f, Character->GetControlRotation().Yaw, 0.f).Vector();
+	bDiving = bSkydiving && FVector::DotProduct(Movement->GetCurrentAcceleration().GetSafeNormal2D(), CameraForward) > 0.7f;
+	if (bSkydiving)
+	{
+		// The in-air speed limit is the walk speed; lift it so steering and the dive glide aren't pulled back.
+		Movement->MaxWalkSpeed = bDiving ? DiveGlideSpeed : SkydiveSteerSpeed;
+		Movement->Velocity = StepSkydive(Movement->Velocity, CameraForward, bDiving, SkydiveTerminalSpeed, DiveTerminalSpeed,
+			DiveGlideSpeed, DiveGlideAcceleration, DeltaTime);
 	}
 	if (bFlying)
 	{
@@ -140,6 +170,21 @@ void UKCManeuverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	UpdateLean(DeltaTime);
 }
 
+FVector UKCManeuverComponent::StepSkydive(const FVector& Velocity, const FVector& Forward, bool bDive, float BellyTerminal, float DiveTerminal,
+	float GlideSpeed, float GlideAcceleration, float DeltaTime)
+{
+	FVector Out = Velocity;
+	// Drag: no faster than terminal speed for the pose.
+	Out.Z = FMath::Max(Out.Z, -(bDive ? DiveTerminal : BellyTerminal));
+	if (bDive)
+	{
+		const FVector2D Glide = FMath::Vector2DInterpConstantTo(FVector2D(Out), FVector2D(Forward.GetSafeNormal2D()) * GlideSpeed, DeltaTime, GlideAcceleration);
+		Out.X = Glide.X;
+		Out.Y = Glide.Y;
+	}
+	return Out;
+}
+
 FVector2D UKCManeuverComponent::FlightLean(float HorizontalSpeed, float YawRate, float FullLeanSpeed, float MaxLean, float MaxBank)
 {
 	const float Pitch = MaxLean * FMath::Clamp(HorizontalSpeed / FMath::Max(FullLeanSpeed, 1.f), 0.f, 1.f);
@@ -159,7 +204,9 @@ void UKCManeuverComponent::UpdateLean(float DeltaTime)
 	const float Yaw = Character->GetActorRotation().Yaw;
 	const float YawRate = FMath::FindDeltaAngleDegrees(LastYaw, Yaw) / DeltaTime;
 	LastYaw = Yaw;
-	const FVector2D Target = bFlying ? FlightLean(FVector2D(Character->GetVelocity()).Size(), YawRate, JetBoostSpeed, MaxFlightLean, MaxFlightBank) : FVector2D::ZeroVector;
+	const FVector2D Target = bFlying ? FlightLean(FVector2D(Character->GetVelocity()).Size(), YawRate, JetBoostSpeed, MaxFlightLean, MaxFlightBank)
+		: bSkydiving ? FVector2D(bDiving ? DiveLean : SkydiveLean, FMath::Clamp(YawRate * 0.25f, -MaxFlightBank, MaxFlightBank))
+		: FVector2D::ZeroVector;
 	const FVector2D Previous = Lean;
 	Lean = FMath::Vector2DInterpTo(Lean, Target, DeltaTime, 4.f);
 	if (Lean.IsNearlyZero(0.01f))
@@ -237,6 +284,14 @@ float UKCManeuverComponent::StepJetpackZ(float VelocityZ, float ClimbSpeed, floa
 void UKCManeuverComponent::StartJetpack()
 {
 	bJetting = true;
+	ACharacter* Character = GetCharacter();
+	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	// In the air (not flying): a burst up, like a double jump. On the ground Space is the normal jump.
+	if (Movement && Movement->IsFalling() && !bFlying && BurstsUsed < JetpackBursts)
+	{
+		++BurstsUsed;
+		Character->LaunchCharacter(FVector(0.f, 0.f, JetpackBurstSpeed), false, true);
+	}
 }
 
 void UKCManeuverComponent::StopJetpack()

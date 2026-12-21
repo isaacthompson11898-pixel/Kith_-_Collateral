@@ -143,4 +143,25 @@ bool FKCFlightLeanTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCSkydiveTest, "KithCollateral.Maneuver.Skydive",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCSkydiveTest::RunTest(const FString& Parameters)
+{
+	const FVector Forward(1.f, 0.f, 0.f);
+	// Belly down: the fall is capped at terminal speed, sideways drift is left to air control.
+	const FVector Belly = UKCManeuverComponent::StepSkydive(FVector(300.f, 0.f, -7000.f), Forward, false, 5000.f, 8000.f, 2500.f, 1500.f, 1.f / 60.f);
+	TestTrue(TEXT("belly-down falls no faster than terminal"), FMath::IsNearlyEqual(Belly.Z, -5000.0, 1.0));
+	TestTrue(TEXT("belly-down keeps its drift"), FMath::IsNearlyEqual(Belly.X, 300.0, 1.0));
+	// Head dive: falls faster and builds a forward glide over a few seconds.
+	FVector Dive(0.f, 0.f, -5000.f);
+	for (int32 Frame = 0; Frame < 180; ++Frame)
+	{
+		Dive = UKCManeuverComponent::StepSkydive(Dive + FVector(0.f, 0.f, -1715.f / 60.f), Forward, true, 5000.f, 8000.f, 2500.f, 1500.f, 1.f / 60.f);
+	}
+	TestTrue(TEXT("diving falls faster than belly-down"), Dive.Z < -5000.f && Dive.Z >= -8000.f);
+	TestTrue(TEXT("diving glides forward"), FMath::IsNearlyEqual(Dive.X, 2500.0, 1.0) && FMath::IsNearlyZero(Dive.Y, 1.0));
+	return true;
+}
+
 #endif
