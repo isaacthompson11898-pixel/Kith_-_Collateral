@@ -37,7 +37,9 @@ The outskirts need no type: `FND-QX-SW` is *the southwest outskirts*.
 ### 2.2 How the grid is made
 
 The grid is generated in the editor, then level design checks it.
-- **Rings:** each level map has a centre point and a ring spacing (a per-level data row, in `DA_Tuning`). Rings are drawn outward until building density falls below a cut-off, and everything past that is Outskirts.
+- **Rings:** each level map has a centre point. Rings are **2 km wide** (`ward_ring_width_m` = 2000, in `DA_Tuning`), so `Q0` is the core out to 2 km, `Q1` runs 2–4 km, and so on. Wider rings mean fewer, larger wards and fewer ward volumes to manage; raise the value if testing shows too many.
+- **Where the outskirts start:** the density of streamed buildings sets this. When the grid is built, the tool counts the buildings that stream in per ring segment. Where that count falls below `ward_outskirts_density`, the rest of that segment is Outskirts. There's no hand-placed boundary, so it follows the city as built: if level design adds buildings further out, the rings move out with them.
+- **A note on scale:** with 2 km rings, a level map only a few km across has just the core and one or two rings. That's fine for now; narrowing the rings later gives more wards if a level needs them.
 - **Segments:** each ring is split into eight 45° segments.
 - **Ward type:** taken from the tags on the buildings inside the ward (e.g. a purifier building → water treatment). Level design can override it.
 - **Band:** each building's floors are split into upper, mid and lower by height. A tall stack can hold several bands of the same ward.
@@ -124,9 +126,9 @@ A resident becomes a story NPC when an **active** story needs someone in their w
 - **Only Ren's actions promote.** Promotion is a sim action like `Accept`. It is deterministic and gets saved.
 - **The crowd-to-full-character swap** (a Mass agent becomes a full Character actor) is the hardest technical part. Prototype it first (feasibility review, item 2). The persona ID moves with the agent, so a scan, a lead and a memory all point at the same person.
 
-### 4.5 Showing a promotion (suggestion)
+### 4.5 Showing a promotion (decided)
 
-The suggestion is to show it quietly, never with a pop-up:
+It is shown quietly, never with a pop-up:
 - **Scan:** a crowd member's scan gives only their type ("dock hand, no record"). After promotion it shows their name, job and ward, and one line of what they remember of Ren ("You put her brother in the lift"). Players see the city learning them without being told.
 - **Visor contacts:** promoted people appear in a **Known faces** list, sorted by ward, with how they feel about Ren (afraid, grudge, owes you).
 - **No reward or marker.** Promotion is never a goal to chase. It just happens because Ren did something that mattered.
@@ -219,6 +221,8 @@ Lines are still generated while Ren is away (`VOICE.md`), in this order:
 
 | Key | What it controls | Start |
 |---|---|---|
+| `ward_ring_width_m` | Width of each ward ring; wider means fewer wards | 2000 |
+| `ward_outskirts_density` | Streamed buildings per ring segment below which it counts as Outskirts | set at greybox |
 | `populated_wards_per_level` | Wards with residents and stories; the rest are crowd only | 4–8 |
 | `crowd_density` | Extras per ward, scaled by each ward's `crowd_scale` | by tier |
 | `residents_per_ward` | Real people tracked per ward | 15–25 |
@@ -256,11 +260,13 @@ Lines are still generated while Ren is away (`VOICE.md`), in this order:
 1. **Wards:** a postcode of rings around each level's centre, as in section 2. `Q1` is the first ring outside the core. Each ring is split by compass segment and named with its ward type and band (upper, mid or lower city). Past the last ring is the outskirts. Keep **4–8 populated wards per level** until testing.
 2. **Leads** name the ward.
 3. **The character mix** is generated (section 2.5).
-4. **Is a promotion visible to the player?** Open; a suggestion is in section 4.5.
+4. **Showing a promotion:** as in section 4.5. Before promotion a scan shows a generic type ("dock hand, no record"), and that's also what any crowd member shows, in any ward. After promotion it shows their name, job, ward and one line they remember of Ren. Promoted people go in a **Known faces** list in the visor. There's no pop-up and no reward.
+6. **Ring width:** 2 km for now (`ward_ring_width_m`). Raise it to cut the number of wards.
+7. **Outskirts cut-off:** set by the density of streamed buildings, not drawn by hand (section 2.2).
 5. **Crowd barks** per character type are generated once, then approved.
 
 ## 13. Still open
 
-- The ward type list for each level, and the ring spacing and density cut-off for each map.
-- Whether promotions are shown as suggested in section 4.5.
-- What scan shows for a crowd member in a crowd-only ward: nothing, or a generic type ("dock hand, no record")?
+- The ward type list for each level.
+- The value of `ward_outskirts_density` (buildings per segment), to be set once a greybox level streams.
+- Where each level map's centre point sits.
