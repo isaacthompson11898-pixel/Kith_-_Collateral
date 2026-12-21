@@ -62,6 +62,7 @@ struct LineSpec {
     std::set<std::string> required;  // fill-ins every line must contain, e.g. "{where}"
     std::set<std::string> allowed;   // fill-ins a line may contain (required ones included)
     std::map<std::string, std::string> fills;  // rendered values, e.g. {where} -> "down on Foundation"
+    std::map<std::string, std::string> fillPronouns;  // {mark} -> "she/her": goes in the prompt and the check
     bool placeOnlyViaFill = false;   // a level name in the line itself is a contradiction ({where} carries it)
     int maxWords = 14;
     int variants = 2;    // good lines wanted
@@ -100,7 +101,7 @@ std::vector<std::string> ParseLines(const std::string& reply, bool* ok = nullptr
 
 enum class LineReject : uint8_t {
     None, Empty, TooLong, TooManySentences, NoEnding, HasNumber, UnknownName, MissingFill, UnknownFill,
-    Contradiction, RoleSlip, Cliche, WorldError, Meta, WrongScript, Copied
+    Contradiction, RoleSlip, Cliche, WorldError, Meta, WrongScript, Copied, WrongPronoun, BadPunctuation
 };
 const char* ToString(LineReject r);
 

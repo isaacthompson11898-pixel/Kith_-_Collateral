@@ -36,6 +36,7 @@ std::vector<EventId> SpreadGrudge(World& w, PersonaId victim, int32_t culprit, f
 District Adjacent(World& w, District d);
 /** Ren hands a load of a good to a level (a story branch's Fetch). Returns the amount added to stock. */
 double DeliverGoods(World& w, District d, Good g);
+double FetchCost(const World& w, Good g);
 /** Where a persona thinks a sighting put its subject: a distorted belief points at another level. */
 District BelievedWhere(const Rumour& r, RumourId id, PersonaId believer, bool distorted);
 const std::string& NameOf(const World& w, PersonaId id);

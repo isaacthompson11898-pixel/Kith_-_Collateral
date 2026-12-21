@@ -76,6 +76,8 @@ public:
     std::vector<Lead> Leads(BountyId id) const;
     /** Ren brings a load of a good to a level (a story branch's Fetch activity). Returns the amount added. */
     double DeliverGoods(District d, Good g);
+    /** What a fetch load of a good costs Ren where it is cheapest. */
+    double FetchCost(Good g) const;
     /** Candidate check used by the generator; public so tests and the UE debug view can call it. */
     Invalid Validate(const Bounty& candidate) const;
 

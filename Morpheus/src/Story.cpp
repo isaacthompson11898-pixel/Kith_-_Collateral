@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 
 namespace morpheus {
 namespace story_detail {
@@ -20,6 +21,14 @@ Theme ThemeOf(const World& w, const Bounty& b) {
     case EventKind::Shortage:
     case EventKind::Unrest: return Theme::Survival;
     case EventKind::Hoarding: return Theme::Greed;
+    case EventKind::Theft: {
+        // Stealing to get by, or stealing to get ahead: it depends on whether the mark's level is going short.
+        const Persona* m = w.P(b.mark);
+        if (m)
+            for (int g = 0; g < kGoods; ++g)
+                if (w.districts[int(m->district)].shortage[g]) return Theme::Survival;
+        return Theme::Greed;
+    }
     case EventKind::DebtDefault: return Theme::Debt;
     case EventKind::Murder:
     case EventKind::Assault:
@@ -92,6 +101,7 @@ struct ArcBuilder {
     void Fill(int node, const std::string& key, const std::string& value, bool required) {
         LineSpec& s = L(node);
         s.fills[key] = value;
+        if (key == "{mark}" || key == "{victim}") s.fillPronouns[key] = PronounsFor(value);
         s.allowed.insert(key);
         if (required) s.required.insert(key);
     }
@@ -157,13 +167,14 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
     arc.thread = b.thread;
     arc.theme = ThemeOf(w, b);
     const std::string offence = b.offence.empty() ? std::string("a crime") : b.offence;
-    arc.premise = "There is a Ledger contract on {mark} for " + offence + ", on " + ToString(mark.district) + ".";
+    arc.premise = "There is a Ledger contract on {mark} for " + offence + ".";
     ArcBuilder A{sim, w, arc, b, mark};
 
     // --- Hook: the requester asks (only when a person, not the Ledger, posted it) ------------------
     int hook = -1;
     const PersonaId requester = b.requesterPersona;
-    if (requester != b.mark && Speakable(w, requester)) {
+    const bool hasRequester = requester != b.mark && Speakable(w, requester);
+    if (hasRequester && b.state == BountyState::Posted) {  // an accepted contract starts at the search
         hook = A.Add(Beat::Hook, Role::Requester, requester, "hook", "asks");
         LineSpec& s = A.L(hook);
         s.intent = "Ask the hunter to take the contract on {mark}. Your reason is in FACTS; add nothing to it.";
@@ -180,8 +191,10 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
 
     // --- Search: witnesses from the same leads the UI shows ---------------------------------------
     std::vector<int> witnesses, followOns;
-    std::set<PersonaId> seen = {b.mark};
-    for (const Lead& lead : sim.Leads(id)) {
+    std::set<PersonaId> seen = {b.mark, requester};
+    std::map<int, Lead> nodeLead;  // the lead behind each witness node (and its follow-on)
+    const std::vector<Lead> leads = sim.Leads(id);
+    for (const Lead& lead : leads) {
         if (witnesses.size() >= 3) break;
         if (seen.count(lead.witness) || !Speakable(w, lead.witness)) continue;
         seen.insert(lead.witness);
@@ -194,6 +207,7 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
             const double ratio = home.shortage[g] ? 1e9 : home.price[g] / std::max(0.01, home.basePrice[g]);
             if (ratio > dearest) { dearest = ratio; shortGood = g; }
         }
+        if (dearest < 1.0 + w.tuning.trade_min_margin) shortGood = -1;  // nothing is dear enough to bargain over
         std::string stance;
         const auto tie = p.ties.find(b.mark);
         if (tie != p.ties.end() && (tie->second.kind == TieKind::Family || tie->second.affinity > 0.3f)) stance = "refuses";
@@ -208,13 +222,12 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
         s.placeOnlyViaFill = true;
         A.Fill(n, "{mark}", mark.name, stance == "refuses");
         if (stance == "refuses") {
-            s.intent = "Refuse to tell the hunter anything about {mark}. Make it clear why: {mark} is one of yours.";
+            s.intent = "Refuse to tell the hunter anything about {mark}, and make it clear you protect {mark}.";
             s.facts = {tie->second.kind == TieKind::Family ? "{mark} is family." : "{mark} is a friend of mine."};
         } else if (stance == "trade") {
-            s.intent = "Say you'll tell the hunter where {mark} went if he brings your level some {good}. Don't give the place yet.";
+            s.intent = "Say you'll tell the hunter where {mark} went if the hunter brings your level some {good}. Don't give the place yet.";
             s.facts = {"I know where {mark} went.", home.shortage[shortGood] ? "We're short of {good} down here." : "{good} costs too much down here."};
             A.Fill(n, "{good}", ToString(Good(shortGood)), true);
-            arc.nodes[n].branches.clear();
         } else {
             A.Fill(n, "{where}", PlacePhrase(lead.where), true);
             if (stance == "tells") {
@@ -229,13 +242,14 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
             }
         }
         witnesses.push_back(n);
+        nodeLead[n] = lead;
         // A trade becomes a lead once Ren brings the goods.
         if (stance == "trade") {
             const int after = A.Add(Beat::Search, Role::Witness, lead.witness, "witness.tells", "tells");
             LineSpec& t = A.L(after);
             t.maxWords = 18;
             t.placeOnlyViaFill = true;
-            t.intent = "The hunter brought the {good}. Keep your word: tell him {mark} went to {where}.";
+            t.intent = "The hunter brought the {good}. Keep your word: tell the hunter {mark} went to {where}.";
             t.facts = {"I saw {mark} on {where}.", "You brought the {good}, so here it is."};
             A.Fill(after, "{mark}", mark.name, false);
             A.Fill(after, "{where}", PlacePhrase(lead.where), true);
@@ -246,8 +260,10 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
             fetch.good = Good(shortGood);
             fetch.where = p.district;
             fetch.next = after;
+            fetch.cost = sim.FetchCost(Good(shortGood));
             arc.nodes[n].branches.push_back(fetch);
             followOns.push_back(after);
+            nodeLead[after] = lead;
         }
     }
 
@@ -293,12 +309,12 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
     int released = -1;
     if (bargain >= 0) {
         released = A.Add(Beat::Resolution, Role::Mark, b.mark, "mark.released", "relieved");
-        A.L(released).intent = "The hunter took your money and let you go. Thank him or warn him as you slip away.";
+        A.L(released).intent = "You paid and the hunter is letting you go. Slip away with one line: thanks, or a warning to keep quiet.";
         A.L(released).facts = {"I paid and I'm free."};
         A.L(released).maxWords = 12;
     }
     int reqCaptured = -1, reqKilled = -1, reqReleased = -1;
-    if (hook >= 0) {
+    if (hasRequester) {
         const Persona& r = w.personas[requester];
         reqCaptured = A.Add(Beat::Aftermath, Role::Requester, requester, "requester.captured", "satisfied");
         A.L(reqCaptured).intent = "React to {mark} being brought in alive: relief or grim satisfaction.";
@@ -314,6 +330,10 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
         }
         for (int n : {reqCaptured, reqKilled, reqReleased})
             if (n >= 0) { A.L(n).facts = {"I put the contract on {mark}."}; A.L(n).maxWords = 16; }
+        // What happened, so the reaction is about the outcome and not a guess.
+        A.L(reqCaptured).facts.push_back("The hunter brought {mark} in alive.");
+        A.L(reqKilled).facts.push_back("{mark} is dead. The hunter killed them.");
+        if (reqReleased >= 0) A.L(reqReleased).facts.push_back("The hunter let {mark} go for money.");
     }
     // The mark's closest person: the one who carries what Ren did next.
     PersonaId kin = kNone;
@@ -338,65 +358,84 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
     }
 
     // --- Branches ----------------------------------------------------------------------------------
-    const std::vector<int>& realWitnesses = witnesses;
-    const int firstSearch = realWitnesses.empty() ? spotted : realWitnesses.front();
+    const int firstSearch = witnesses.empty() ? spotted : witnesses.front();
     if (hook >= 0) {
         A.Link(hook, "Take the contract", Activity::Accept, firstSearch);
         A.Link(hook, "Not my problem", Activity::Decline, -1);
     }
-    for (size_t i = 0; i < realWitnesses.size(); ++i) {
-        const int n = realWitnesses[i];
-        const int nextWitness = i + 1 < realWitnesses.size() ? realWitnesses[i + 1] : spotted;
-        StoryNode& node = arc.nodes[n];
-        if (node.line.fills.count("{where}")) {
-            Branch track;
-            track.label = "Head to " + node.line.fills["{where}"];
-            track.activity = Activity::Track;
-            track.where = mark.district;
-            for (const Lead& l : sim.Leads(id))
-                if (l.witness == node.speaker) { track.where = l.where; break; }
-            track.next = spotted;
-            node.branches.push_back(track);
+    // Where a lead sends Ren. A true lead (fresh or stale) finds the mark; a wrong one finds a local who
+    // hasn't seen them, and the hunt goes back to the next witness, or ends for now.
+    auto trackFrom = [&](int n, int fallback) {
+        const Lead& lead = nodeLead.at(n);
+        Branch track;
+        track.label = "Head to " + PlacePhrase(lead.where);
+        track.activity = Activity::Track;
+        track.where = lead.where;
+        track.next = spotted;
+        if (lead.wrong) {
+            track.coldTrail = true;
+            track.next = fallback;
+            PersonaId local = kNone;
+            for (const Persona& p : w.personas)
+                if (p.district == lead.where && !seen.count(p.id) && Speakable(w, p.id)) { local = p.id; break; }
+            if (local != kNone) {
+                seen.insert(local);
+                const int cold = A.Add(Beat::Search, Role::Witness, local, "witness.cold", "cold");
+                LineSpec& c = A.L(cold);
+                c.intent = "Tell the hunter you haven't seen {mark} around here.";
+                c.facts = {"I haven't seen {mark} here."};
+                c.maxWords = 14;
+                c.placeOnlyViaFill = true;
+                A.Fill(cold, "{mark}", mark.name, true);
+                if (fallback >= 0) A.Link(cold, "Ask someone else", Activity::Question, fallback);
+                else A.Link(cold, "Drop it for now", Activity::Leave, -1);
+                track.next = cold;
+            }
         }
-        A.Link(n, "Ask someone else", Activity::Question, nextWitness);
+        arc.nodes[n].branches.push_back(track);
+    };
+    for (size_t i = 0; i < witnesses.size(); ++i) {
+        const int n = witnesses[i];
+        const int nextWitness = i + 1 < witnesses.size() ? witnesses[i + 1] : -1;
+        if (arc.nodes[n].line.fills.count("{where}")) trackFrom(n, nextWitness);
+        // The last witness hands Ren nothing for free: no more leads means the hunt stops for now.
+        if (nextWitness >= 0) A.Link(n, "Ask someone else", Activity::Question, nextWitness);
+        else A.Link(n, "Drop it for now", Activity::Leave, -1);
     }
-    // Follow-on "tells" nodes (after a fetch) lead to the hunt.
-    for (int after : followOns) {
-            Branch track;
-            track.label = "Head to " + arc.nodes[after].line.fills["{where}"];
-            track.activity = Activity::Track;
-            track.where = mark.district;
-            for (const Lead& l : sim.Leads(id))
-                if (l.witness == arc.nodes[after].speaker) { track.where = l.where; break; }
-            track.next = spotted;
-            arc.nodes[after].branches.push_back(track);
-        }
+    for (size_t i = 0; i < followOns.size(); ++i) {
+        // After a fetch the witness keeps their word, but what they believe may still be wrong.
+        int nextWitness = -1;
+        for (size_t j = 0; j + 1 < witnesses.size(); ++j)
+            if (nodeLead.at(witnesses[j]).witness == nodeLead.at(followOns[i]).witness) nextWitness = witnesses[j + 1];
+        trackFrom(followOns[i], nextWitness);
+    }
     A.Link(spotted, "Give chase", Activity::Track, cornered);
-    {
+    auto endings = [&](int from, const std::string& prefix) {
         Branch cap;
-        cap.label = "Bring them in alive";
+        cap.label = prefix + "Bring them in alive";
         cap.activity = Activity::Capture;
         cap.outcome = Outcome::CapturedAlive;
         cap.next = captured;
-        arc.nodes[cornered].branches.push_back(cap);
+        arc.nodes[from].branches.push_back(cap);
         if (!b.aliveOnly) {
             Branch kill;
-            kill.label = "Kill them";
+            kill.label = prefix + "Kill them";
             kill.activity = Activity::Kill;
             kill.outcome = Outcome::Killed;
             kill.next = kinKilled >= 0 ? kinKilled : reqKilled;
-            arc.nodes[cornered].branches.push_back(kill);
+            arc.nodes[from].branches.push_back(kill);
         }
-        if (bargain >= 0) A.Link(cornered, "Hear them out", Activity::Question, bargain);
-    }
+    };
+    endings(cornered, "");
     if (bargain >= 0) {
+        A.Link(cornered, "Hear them out", Activity::Question, bargain);
         Branch take;
         take.label = "Take the money";
         take.activity = Activity::TakeBribe;
         take.outcome = Outcome::ReleasedForBribe;
         take.next = released;
         arc.nodes[bargain].branches.push_back(take);
-        A.Link(bargain, "No deal", Activity::Refuse, cornered);
+        endings(bargain, "No deal: ");  // one offer only: no going back to hear it again
         A.Link(released, "Let them go", Activity::Leave, reqReleased);
     }
     A.Link(captured, "Hand them to the Ledger", Activity::Leave, kinCaptured >= 0 ? kinCaptured : reqCaptured);
@@ -405,7 +444,7 @@ StoryArc BuildArc(const Simulation& sim, BountyId id) {
     for (int n : {reqCaptured, reqKilled, reqReleased})
         if (n >= 0) A.Link(n, "Leave", Activity::Leave, -1);
 
-    arc.entry = hook >= 0 ? hook : firstSearch;
+    arc.entry = hook >= 0 ? hook : firstSearch;  // accepted contracts have no hook
     for (StoryNode& n : arc.nodes) {
         if (n.line.listener == Listener::Ren) n.line.knowsRen = true;
         Fingerprint(n.line, n.speaker);
@@ -434,12 +473,12 @@ BranchResult ApplyBranch(Simulation& sim, const StoryArc& arc, int nodeId, int b
         if (n.id == nodeId) node = &n;
     if (!node || branch < 0 || branch >= int(node->branches.size())) { r.error = "no such choice"; return r; }
     const Branch& br = node->branches[branch];
-    r.next = br.next;
     switch (br.activity) {
     case Activity::Accept: {
         std::string err;
         r.ok = sim.Accept(arc.bounty, &err);
         r.error = err;
+        if (r.ok) r.next = br.next;
         return r;
     }
     case Activity::Capture:
@@ -450,14 +489,17 @@ BranchResult ApplyBranch(Simulation& sim, const StoryArc& arc, int nodeId, int b
         r.resolve = sim.Resolve(arc.bounty, br.outcome, ctx);
         r.ok = r.resolve.ok;
         r.error = r.resolve.error;
+        if (r.ok) r.next = br.next;
         return r;
     }
     case Activity::Fetch:
         r.delivered = sim.DeliverGoods(br.where, br.good);
         r.ok = r.delivered > 0.0;
+        if (r.ok) r.next = br.next;
         return r;
     default:
         r.ok = true;  // Track, Question, Decline, Refuse, Leave: the story moves, the world doesn't
+        r.next = br.next;
         return r;
     }
 }

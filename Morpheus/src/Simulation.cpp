@@ -173,6 +173,11 @@ double Simulation::DeliverGoods(District d, Good g) {
     return detail::DeliverGoods(world_, d, g);
 }
 
+double Simulation::FetchCost(Good g) const {
+    if (int(g) >= kGoods) return 0.0;
+    return detail::FetchCost(world_, g);
+}
+
 std::vector<Lead> Simulation::Leads(BountyId id) const {
     std::vector<Lead> out;
     if (id < 0 || id >= BountyId(world_.bounties.size())) return out;

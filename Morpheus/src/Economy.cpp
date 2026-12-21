@@ -331,5 +331,12 @@ double DeliverGoods(World& w, District d, Good g) {
     return load;
 }
 
+double FetchCost(const World& w, Good g) {
+    // Ren buys the load where it is cheapest; the game takes it from Ren's credits.
+    double cheapest = w.districts[0].price[int(g)];
+    for (const DistrictState& ds : w.districts) cheapest = std::min(cheapest, ds.price[int(g)]);
+    return w.tuning.fetch_volume * PerCapita(w.tuning, int(g)) * cheapest;
+}
+
 } // namespace detail
 } // namespace morpheus

@@ -24,26 +24,27 @@ Character (attributes)  ->  Storyline (theme)  ->  Beat  ->  Node (stance, inten
   | Justice | whether the law is fair to the poor |
 
 - **Beats.** Every contract follows the same structure:
-  1. **Hook:** the requester asks.
+  1. **Hook:** the requester asks. This beat appears only on a posted contract: an accepted one starts at the search.
   2. **Search:** witnesses.
   3. **Confront:** the mark.
   4. **Resolution:** the mark after capture or release.
   5. **Aftermath:** the requester and the mark's kin react.
 - **Node.** One character at one beat. It has a **stance chosen by the sim** and an **intent**, the one direction the line must push.
-  - A witness *tells*, is *unsure*, is *stale*, *refuses* (the mark is a friend) or wants a *trade*.
+  - A witness *tells*, is *unsure*, is *stale*, *refuses* (the mark is a friend) or wants a *trade*. A trade only happens when something on the witness's level is short or dear. The requester is never a witness.
+  - A local on a level a wrong lead points to is *cold*: they haven't seen the mark.
   - A cornered mark is *defiant*, *begs* or is *bitter*.
 - **Branches.** Ren's choices. Each is an activity, and some change the world through `ApplyBranch`:
 
   | Activity | What it does |
   |---|---|
   | accept | `Accept` |
-  | track | follow a lead to a level |
-  | question | ask another witness |
-  | fetch | bring a good to a level: `DeliverGoods`, tuned by `fetch_volume` |
+  | track | follow a lead to a level. A true lead (fresh or stale) finds the mark. A **wrong** one is a cold trail: a local who hasn't seen them, then back to the next witness, or the hunt stops for now |
+  | question | ask another witness. The last witness offers no free way to the mark |
+  | fetch | bring a good to a level: `DeliverGoods`, tuned by `fetch_volume`. It costs Ren the load at the cheapest level's price (`Branch::cost`, from `FetchCost`), which the game charges |
   | capture / kill / take the bribe | `Resolve` |
   | decline / refuse / leave | move the story only |
 
-  Choice labels are templated, never generated.
+  Choice labels are templated, never generated. Every path ends: there are no loops. The bribe is heard once, and "No deal" means capture or kill. A choice whose world action fails (an Accept the sim refuses) doesn't move the story.
 
 Facts that matter to play are **fill-ins** the game renders, so the model can't get them wrong:
 
@@ -55,6 +56,8 @@ Facts that matter to play are **fill-ins** the game renders, so the model can't 
 | `{offence}` | the offence |
 | `{victim}` | the person Ren took or killed |
 | `{good}` | the good a witness wants |
+
+The prompt gives each person fill-in's pronouns (`PRONOUNS: {mark} is she/her`). Talking to Ren, a "he" or "she" that doesn't match is rejected (`wrong_pronoun`). Using a fill-in to call out to the listener ("I'm nobody, {victim}.") is a role slip, and ".!" is bad punctuation.
 
 The model never writes a name or a number. The witness slot *must* contain `{where}`, and must not name any other level.
 
@@ -479,3 +482,55 @@ Where this leaves the tiers:
 - **Timing:** generation happens while the player is away, so 12.8 s per line set is fine for a contract's 10–15 nodes, run between shifts. At about 2–3 minutes per arc on CPU, it is still faster than a player gets to a contract.
 
 The second review is in `reviews/VOICE_REVIEW_2.md`.
+
+## 16. Third run: after the second review (2026-12-21)
+
+What changed, following `reviews/VOICE_REVIEW_2.md` changes 1–4 and part of 8:
+
+**Wiring:**
+- The requester is never a witness.
+- Accepted contracts start at the search.
+- Wrong leads become cold trails.
+- The last witness gives no free path to the mark.
+- Fetches have a price.
+- The bribe is heard once.
+- A failed action doesn't advance the story.
+- There are no loops, and a test walks every path.
+
+**Pronouns.** Each fill-in's pronouns are in the prompt, and mismatches are rejected.
+
+**Wording that caused slips:**
+- Intents no longer say "one of yours" or "he brings".
+- Aftermath facts state the outcome.
+- Recognise facts are in the second person.
+- The style-word list is gone.
+- A fill-in used to call out to the listener is rejected, and so are ".!" and the like.
+
+**Themes.** Theft is now survival or greed, depending on whether the mark's level is going short.
+
+Same worlds as section 15. New storyboards are `data/voice_runs/story3_*`.
+
+| Model | Pass | Template fallback (before → now) | Time per request |
+|---|---|---|---|
+| Qwen3-1.7B Q8_0 | 59–65 % | 17–18 % → **6–12 %** | 4.7 s |
+| Qwen3-4B Q4_K_M | 68–74 % | 10–15 % → 12–16 % | 11.6–12.3 s |
+
+What changed in the results:
+- The 1.7B's fallback rate fell by about half, because nodes with nothing it could say well are gone or easier.
+- The 4B's main reject is now too many sentences (24 in one run), which costs nothing but time.
+
+What's left, from review 2 changes 5–8:
+- **Template the weak slots:** crowd `spots_ren`, `mark.spotted` and `requester.*`. These are still the flattest lines.
+- **Stance checks per kind.** For example, "begs" must plead.
+- **Catch near-copies:** "I paid and I'm free. Thanks, Ren." passes as a fact plus two words.
+- **A human S/W/X label set as a regression gate.**
+
+The tier advice from review 2 stands:
+
+| Tier | Choice |
+|---|---|
+| Low | Templates, or 1.7B Q8 on the narrow arc slots behind the approver |
+| Mid | 4B Q4 |
+| High | 4B Q8, or an 8B to try |
+
+Drop 1.7B Q4_K_M.

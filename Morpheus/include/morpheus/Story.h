@@ -39,6 +39,8 @@ struct Branch {
     Outcome outcome = Outcome::CapturedAlive;  // Capture / Kill / TakeBribe
     Good good = Good::Food;                     // Fetch
     District where = District::Foundation;      // Track / Fetch
+    bool coldTrail = false;  // Track: the lead was wrong; the hunt goes on without finding the mark
+    double cost = 0.0;       // Fetch: what the goods cost Ren at the source level (the game charges it)
 };
 
 struct StoryNode {

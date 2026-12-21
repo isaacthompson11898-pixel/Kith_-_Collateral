@@ -1,6 +1,9 @@
 // Morpheus tests. Plain C++ (no framework) so they run anywhere the library builds.
 // The UE port mirrors the rule tests as KithCollateral.WorldSim.* automation tests.
 #include "Systems.h"
+#include <functional>
+#include <map>
+#include <set>
 #include "morpheus/Story.h"
 
 #include <algorithm>
@@ -661,6 +664,71 @@ TEST(Story_ContractIsABranchingStoryOnATheme) {
     }
     CHECK(arcs >= 5);
     std::printf("    (%d arcs: %d hooks, %d trade witnesses, %d bargains)\n", arcs, hooks, trades, bargains);
+}
+
+TEST(Story_WiringIsAGameNotAFreeWalk) {
+    // From the second review: no loops, the requester is never a witness, accepted contracts have no hook,
+    // a wrong lead never finds the mark, and a fetch has a price.
+    int arcs = 0, hooks = 0, trades = 0, cold = 0, fetchesPriced = 0;
+    for (uint64_t seed = 1; seed <= 8; ++seed) {
+        BountyId accepted = kNone;
+        Simulation sim = VoiceWorld(seed, &accepted);
+        for (const StoryArc& arc : ArcsToVoice(sim, 5, 3)) {
+            const Bounty& b = sim.GetWorld().bounties[arc.bounty];
+            ++arcs;
+            // Every path ends: walk all paths from the entry; a node seen twice on one path is a loop.
+            std::function<void(int, std::set<int>)> walk = [&](int n, std::set<int> path) {
+                if (n < 0) return;
+                CHECK(!path.count(n));
+                if (path.count(n)) return;
+                path.insert(n);
+                for (const Branch& br : arc.nodes[n].branches) walk(br.next, path);
+            };
+            walk(arc.entry, {});
+            std::map<District, bool> wrongAt;
+            for (const Lead& l : sim.Leads(arc.bounty)) wrongAt[l.where] = l.wrong;
+            for (const StoryNode& n : arc.nodes) {
+                if (n.beat == Beat::Hook) {
+                    ++hooks;
+                    CHECK(b.state == BountyState::Posted);
+                }
+                if (n.role == Role::Witness) CHECK(n.speaker != b.requesterPersona && n.speaker != b.mark);
+                trades += n.stance == "trade";
+                cold += n.stance == "cold";
+                for (const Branch& br : n.branches) {
+                    if (br.activity == Activity::Track && n.beat == Beat::Search) {
+                        if (br.coldTrail) CHECK(br.next < 0 || arc.nodes[br.next].beat == Beat::Search);
+                        else CHECK(br.next >= 0 && arc.nodes[br.next].line.kind == "mark.spotted");
+                    }
+                    if (br.activity == Activity::Fetch) { CHECK(br.cost > 0.0); ++fetchesPriced; }
+                    if (n.line.kind == "mark.bargain") CHECK(br.next < 0 || arc.nodes[br.next].line.kind != "mark.cornered");
+                }
+                for (const auto& [k, v] : n.line.fillPronouns) CHECK(v == PronounsFor(n.line.fills.at(k)));
+            }
+        }
+    }
+    CHECK(arcs >= 10 && hooks > 0);
+    std::printf("    (%d arcs: %d hooks, %d trades, %d fetches priced, %d cold trails)\n", arcs, hooks, trades, fetchesPriced, cold);
+}
+
+TEST(Voice_PronounsAndPunctuation) {
+    SpeakerCard c;
+    c.id = 1;
+    c.name = "Tam Orrin";
+    c.level = "Foundation";
+    LineSpec s;
+    s.kind = "witness.tells";
+    s.listener = Listener::Ren;
+    s.fills = {{"{mark}", "Sev Sallow"}, {"{where}", "Foundation"}};
+    s.fillPronouns = {{"{mark}", "she/her"}};
+    s.allowed = {"{mark}", "{where}"};
+    s.required = {"{where}"};
+    s.maxWords = 18;
+    NameIndex names;
+    CHECK(CheckLine(c, s, "{mark} ran for {where}. She won't stop now.", names) == LineReject::None);
+    CHECK(CheckLine(c, s, "{mark} ran for {where}. He won't stop now.", names) == LineReject::WrongPronoun);
+    CHECK(CheckLine(c, s, "Find {mark} on {where}.!", names) == LineReject::BadPunctuation);
+    CHECK(CheckLine(c, s, "Try {where}, {mark}.", names) == LineReject::RoleSlip);
 }
 
 TEST(Story_WitnessSaysWhatTheLeadsSay) {

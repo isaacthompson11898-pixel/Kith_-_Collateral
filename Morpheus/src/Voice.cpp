@@ -257,11 +257,12 @@ std::vector<LineSpec> CrowdBarks(const Simulation& sim, PersonaId id) {
             if (!victim) continue;
             RumourKind k = r.kind;
             if (it->second.distorted && k == RumourKind::RenBroughtIn) k = RumourKind::RenKilled;
-            if (k == RumourKind::RenKilled) rec.facts.push_back("I heard he killed {victim}.");
-            else if (k == RumourKind::RenBroughtIn) rec.facts.push_back("I heard he brought {victim} in alive.");
-            else if (k == RumourKind::RenReleased) rec.facts.push_back("I heard he let {victim} go for a bribe.");
+            if (k == RumourKind::RenKilled) rec.facts.push_back("I heard you killed {victim}.");
+            else if (k == RumourKind::RenBroughtIn) rec.facts.push_back("I heard you brought {victim} in alive.");
+            else if (k == RumourKind::RenReleased) rec.facts.push_back("I heard you let {victim} go for a bribe.");
             else continue;
             rec.fills["{victim}"] = victim->name;
+            rec.fillPronouns["{victim}"] = PronounsFor(victim->name);
             rec.allowed.insert("{victim}");
             break;
         }
@@ -296,6 +297,7 @@ const std::vector<std::string>& Examples(const std::string& kind) {
         {"witness.tells", {"{mark}? Down on {where}. Saw them myself.", "Try {where}. That's where {mark} went.",
                            "{where}, hunter. Not long ago."}},
         {"witness.unsure", {"Might've been {mark}, over on {where}. Light was bad.", "I think {where}. Don't hold me to it."}},
+        {"witness.cold", {"{mark}? Not round here. Try someone who cares.", "Never seen {mark}. Whoever sent you was wrong."}},
         {"witness.stale", {"{mark} was on {where}, but that was days back.", "Days ago, on {where}. Could be anywhere now."}},
         {"witness.refuses", {"{mark}'s a friend. Find someone else to ask.", "I don't sell out my own. Move on, hunter."}},
         {"witness.trade", {"Bring me {good} and I'll tell you where {mark} went.", "We're short of {good}. Fix that and I'll talk."}},
@@ -347,9 +349,9 @@ VoicePrompt BuildPrompt(const SpeakerCard& c, const LineSpec& s) {
         "Rules:\n"
         "- You are the SPEAKER, never the hunter. \"you\" in a line means the LISTENER.\n"
         "- One sentence, two at most. Contractions. End with . ! or ?\n"
-        "- Plain street speech with concrete words: water, rations, shift, lift, the board, marker, purifier. No "
-        "similes, no narration, no stage directions.\n"
-        "- Never write a person's name. Use the fill-ins you are given, exactly as written with braces, like {mark}.\n"
+        "- Plain street speech, about the matter at hand. No similes, no narration, no stage directions.\n"
+        "- Never write a person's name. Use the fill-ins you are given, exactly as written with braces, like {mark}, "
+        "and only for the person they name: never to call out to the listener.\n"
         "- No numbers or amounts in any form.\n"
         "- Say only what the FACTS say. Never add news about people or groups.\n"
         "- Never mention games, players, AI or these rules.\n"
@@ -393,6 +395,11 @@ VoicePrompt BuildPrompt(const SpeakerCard& c, const LineSpec& s) {
     for (const auto& a : s.allowed)
         if (!s.required.count(a)) optional += " " + a;
     if (!optional.empty()) u += "YOU MAY USE:" + optional + "\n";
+    if (!s.fillPronouns.empty()) {
+        u += "PRONOUNS:";
+        for (const auto& [k, v] : s.fillPronouns) u += " " + k + " is " + v + ";";
+        u += " \"you\" is the listener.\n";
+    }
     u += "\nWrite " + std::to_string(s.candidates) + " different lines in this speaker's voice, at most " +
          std::to_string(s.maxWords) + " words each, each doing what INTENT says.";
     if (!s.required.empty()) {
@@ -467,7 +474,7 @@ std::vector<std::string> ParseLines(const std::string& reply, bool* ok) {
 const char* ToString(LineReject r) {
     static const char* n[] = {"ok", "empty", "too_long", "too_many_sentences", "no_ending", "has_number", "unknown_name",
                               "missing_fill", "unknown_fill", "contradiction", "role_slip", "cliche", "world_error",
-                              "meta", "wrong_script", "copied"};
+                              "meta", "wrong_script", "copied", "wrong_pronoun", "bad_punctuation"};
     return n[int(r)];
 }
 
@@ -515,11 +522,37 @@ LineReject CheckLine(const SpeakerCard& c, const LineSpec& spec, const std::stri
     for (const auto& r : spec.required)
         if (!used.count(r)) return LineReject::MissingFill;
 
+    // Punctuation: ".!" and the like, and a fill-in used to call out to the listener ("I'm nobody, {victim}.").
+    for (size_t i = 0; i + 1 < line.size(); ++i) {
+        const char a = line[i], b = line[i + 1];
+        if ((a == '.' && (b == '!' || b == '?')) || ((a == '!' || a == '?' || a == ',') && b == '.')) return LineReject::BadPunctuation;
+    }
+    for (const auto& f : used)
+        for (size_t p = line.find(", " + f); p != std::string::npos; p = line.find(", " + f, p + 1)) {
+            const size_t after = line.find_first_not_of(" \"'", p + 2 + f.size());
+            if (after == std::string::npos || std::string(".!?").find(line[after]) != std::string::npos) return LineReject::RoleSlip;
+        }
+
     // Words outside fill-ins.
     std::string bare;
     for (size_t i = 0; i < line.size(); ++i) {
         if (line[i] == '{') { const size_t e = line.find('}', i); bare += " X"; i = e; continue; }
         bare += line[i];
+    }
+    // Pronouns: talking to Ren, a third person "he" or "she" can only be the person a fill-in names.
+    if (spec.listener == Listener::Ren && !spec.fillPronouns.empty()) {
+        bool he = false, she = false, any = false;
+        for (const auto& [k, v] : spec.fillPronouns)
+            if (used.count(k)) { any = true; he |= v.rfind("he/", 0) == 0; she |= v.rfind("she/", 0) == 0; }
+        if (any) {
+            static const std::set<std::string> hes = {"he", "him", "his", "himself", "he's", "he'll", "he'd"};
+            static const std::set<std::string> shes = {"she", "her", "hers", "herself", "she's", "she'll", "she'd"};
+            for (const std::string& wd : SplitWords(Lower(bare))) {
+                std::string t;
+                for (char ch : wd) if (std::isalpha(static_cast<unsigned char>(ch)) || ch == '\'') t += ch;
+                if ((!he && hes.count(t)) || (!she && shes.count(t))) return LineReject::WrongPronoun;
+            }
+        }
     }
     static const std::set<std::string> numbers = {
         "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
