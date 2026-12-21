@@ -157,5 +157,6 @@ private:
 	bool bWantsSprint = false;
 	bool bWasCrouched = false;
 	bool bJetting = false;
+	bool bWasThrusting = false;
 	float SavedAirControl = 0.f;
 };

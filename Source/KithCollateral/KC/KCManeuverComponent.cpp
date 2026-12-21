@@ -107,7 +107,19 @@ void UKCManeuverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	{
 		return;
 	}
-	if (IsJetBoosting())
+	// Thrusting flies: no gravity, and the anim BP stands or moves instead of playing the fall pose. Letting go falls again.
+	const bool bBoosting = IsJetBoosting();
+	const bool bThrusting = bBoosting || bJetting;
+	if (bThrusting && !Movement->IsFlying())
+	{
+		Movement->SetMovementMode(MOVE_Flying);
+	}
+	else if (!bThrusting && bWasThrusting && Movement->IsFlying())
+	{
+		Movement->SetMovementMode(MOVE_Falling);
+	}
+	bWasThrusting = bThrusting;
+	if (bBoosting)
 	{
 		// Fly where the camera looks, nose first; this owns the whole velocity, so gravity has no say.
 		const FRotator View = Character->GetControlRotation();
@@ -116,11 +128,6 @@ void UKCManeuverComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	}
 	else if (bJetting)
 	{
-		// Thrust lifts off the ground too: walking would zero the climb, so switch to falling first.
-		if (Movement->IsMovingOnGround())
-		{
-			Movement->SetMovementMode(MOVE_Falling);
-		}
 		Movement->Velocity.Z = StepJetpackZ(Movement->Velocity.Z, JetpackClimbSpeed, JetpackAcceleration, DeltaTime);
 	}
 }
@@ -134,7 +141,7 @@ bool UKCManeuverComponent::IsJetBoosting() const
 {
 	const ACharacter* Character = GetCharacter();
 	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	return bWantsSprint && Movement && Movement->IsFalling();
+	return bWantsSprint && Movement && (Movement->IsFalling() || Movement->IsFlying());
 }
 
 float UKCManeuverComponent::StepJetpackZ(float VelocityZ, float ClimbSpeed, float Acceleration, float DeltaTime)
