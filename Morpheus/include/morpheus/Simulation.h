@@ -74,6 +74,8 @@ public:
     bool Accept(BountyId id, std::string* error = nullptr);
     ResolveResult Resolve(BountyId id, Outcome outcome, const ResolveContext& context = ResolveContext());
     std::vector<Lead> Leads(BountyId id) const;
+    /** Ren brings a load of a good to a level (a story branch's Fetch activity). Returns the amount added. */
+    double DeliverGoods(District d, Good g);
     /** Candidate check used by the generator; public so tests and the UE debug view can call it. */
     Invalid Validate(const Bounty& candidate) const;
 

@@ -2,6 +2,66 @@
 
 Status: design. The persona card, bark slots, prompts, line checks and a text test harness are built (section 14); the planner, cache and Unreal backend are not. This covers what the simulation must hand the model, what the model writes, and how the model can be swapped for a bigger one when hardware allows, with no code change.
 
+## 0. How it's structured: a branching story, not chat
+
+Every line belongs to a structure the simulation builds first. The model is handed one node of it and writes only the words.
+
+```
+Character (attributes)  ->  Storyline (theme)  ->  Beat  ->  Node (stance, intent)  ->  Branches (activities)
+```
+
+- **Character.** Speaker card: name, pronouns, age, job and level, and faction. Temperament is turned into speech habits ("clipped, few words", "talks about price"), and mood comes from hunger, debt, recent blows and unrest.
+- **Storyline.** Each contract is a story (`Story.h`, `BuildArc`). Its **theme** comes from the event chain that caused it:
+
+  | Theme | What the story asks |
+  |---|---|
+  | Survival | what people do when there isn't enough |
+  | Debt | what a debt takes from a person |
+  | Greed | who profits when others go without |
+  | Revenge | whether a wrong should be paid back |
+  | Loyalty | who you stand with |
+  | Ambition | who gets to rule |
+  | Justice | whether the law is fair to the poor |
+
+- **Beats.** Every contract follows the same structure:
+  1. **Hook:** the requester asks.
+  2. **Search:** witnesses.
+  3. **Confront:** the mark.
+  4. **Resolution:** the mark after capture or release.
+  5. **Aftermath:** the requester and the mark's kin react.
+- **Node.** One character at one beat. It has a **stance chosen by the sim** and an **intent**, the one direction the line must push.
+  - A witness *tells*, is *unsure*, is *stale*, *refuses* (the mark is a friend) or wants a *trade*.
+  - A cornered mark is *defiant*, *begs* or is *bitter*.
+- **Branches.** Ren's choices. Each is an activity, and some change the world through `ApplyBranch`:
+
+  | Activity | What it does |
+  |---|---|
+  | accept | `Accept` |
+  | track | follow a lead to a level |
+  | question | ask another witness |
+  | fetch | bring a good to a level: `DeliverGoods`, tuned by `fetch_volume` |
+  | capture / kill / take the bribe | `Resolve` |
+  | decline / refuse / leave | move the story only |
+
+  Choice labels are templated, never generated.
+
+Facts that matter to play are **fill-ins** the game renders, so the model can't get them wrong:
+
+| Fill-in | Holds |
+|---|---|
+| `{mark}` | the mark's name |
+| `{where}` | the witness's own lead, the same one the UI shows |
+| `{bribe}` | the bribe amount |
+| `{offence}` | the offence |
+| `{victim}` | the person Ren took or killed |
+| `{good}` | the good a witness wants |
+
+The model never writes a name or a number. The witness slot *must* contain `{where}`, and must not name any other level.
+
+People outside any story get **crowd barks**: idle talk, a hunter passing, recognising Ren. A mark's crowd barks never mention their contract, so they can't give the mark away before the scan does.
+
+**Named cast never get generated lines.** They are authored only, and are left out of every arc and crowd list.
+
 ## 1. The one rule
 
 **The simulation decides; the model only phrases.**
@@ -366,20 +426,56 @@ Some problems pass the checks. They are the honest limits of a 1.7B model:
 - **Role slips.** A cornered mark said "You're gonna pay for what you did, Sev", using their own name as if they were the hunter.
 - **Sameness.** Many lines are built the same way ("X's got a new client, I swear").
 
-**Next steps for quality, in order:**
-1. A short style guide with 5–10 approved example barks per slot, put into the prompt. The model copies examples well.
-2. Facts phrased in the second person throughout the card.
-3. An "invented claim" check: a line asserting news about a faction or person that isn't on the card is rejected.
-4. A larger model on the GPU tier, compared on the same seed with the same harness.
+The review (`reviews/VOICE_REVIEW.md`) found that only about 10 % of the "passing" lines were shippable. It led to the story structure in section 0 and to these changes:
+- fill-ins for every fact, and stances chosen by the sim;
+- first-person facts with an explicit speaker, listener and intent, so second-person facts no longer cause role slips;
+- draft approved examples per kind of line;
+- the checker fixes, and rejecting straight copies;
+- per-line fingerprints;
+- per-line seeds;
+- a model profile file;
+- full timing.
+
+The second run is in section 15.
 
 **How to run it:**
 
 ```
 python3 Morpheus/tools/fetch_model.py
 llama-server -m Morpheus/models/Qwen3-1.7B-Q8_0.gguf -c 4096 --jinja --port 8080
-morpheus_voice --seed 11 --days 60 --count 12 --emit requests.jsonl
-python3 Morpheus/tools/voice_run.py requests.jsonl results.tsv
-morpheus_voice --seed 11 --days 60 --count 12 --check results.tsv
+morpheus_voice --seed 11 --days 60 --emit requests.jsonl
+python3 Morpheus/tools/voice_run.py requests.jsonl results.tsv --profile Morpheus/data/voice_profiles/qwen3.json
+morpheus_voice --seed 11 --days 60 --check results.tsv --story story.md
 ```
 
 `llama-server` comes from llama.cpp, built from source or taken from its releases. The world is deterministic, so `--check` rebuilds the exact cards the requests were made from.
+
+## 15. Second run: the story structure (2026-12-21)
+
+The same requests went to three models. There were two worlds: seed 11 (33 requests, 6 crowd barks) and seed 7 (41 requests, 4 crowd barks). The test machine was a 4-core CPU. Each request asks for 4 candidates and keeps the ones that pass the checker. The storyboards are in `data/voice_runs/`. Each one prints every arc as a branching story, with the best 2 lines per node.
+
+| Model (licence Apache-2.0) | Candidates that pass | Nodes with a full / short / template line | Time per request | Speed |
+|---|---|---|---|---|
+| Qwen3-1.7B Q8_0 | 59–60 % | 26/1/6 and 32/2/7: 17–18 % template | ~4.8 s (prompt 1.6 + gen 3.0) | 18.7 tok/s |
+| Qwen3-1.7B Q4_K_M | 53–57 % | 21/3/9 and 28/9/4: 10–27 % template | ~5.9 s | 14.2 tok/s |
+| Qwen3-4B Q4_K_M | 70 % | 25/3/5 and 34/3/4: 10–15 % template | ~12.8 s (prompt 3.2 + gen 9.5) | 6.8 tok/s |
+
+Each request is about 460 prompt tokens and 55–65 output tokens. The fixed part of the prompt comes first, so llama.cpp's prompt cache reuses it.
+
+The first run's pass rate was 50 %. The checker is now much stricter, and adds copied lines, clichés, world errors and role slips, but more lines pass than before.
+
+What the rejects were:
+- **Copies.** Copying a fact or an example word for word is the biggest reject. It is 32–48 per run, and it is caught.
+- **Missing fill-ins.** These come next, mostly `{where}` on stale witnesses with the 1.7B.
+- **Too many sentences.** This is mostly the 4B.
+
+What reading the storyboards shows:
+- **The 4B** stays in the speaker's role, keeps the fill-ins, and follows the stance. A refusing witness says "{mark} is one of mine. You don't get that kind of info." A cornered mark says "They want me for theft. I didn't have a choice."
+- **The 1.7B** passes the checks less often and is flatter. It invents places in lower case ("the docks", "alleyways"), and it stuffs the style words in ("{bribe}, purifier.").
+- Q4 1.7B is *slower* than Q8 here, because Q4 dequantising costs CPU on this machine. On a GPU or Apple silicon the order may flip.
+
+Where this leaves the tiers:
+- **Recommendation:** the 4B on desktop/High, the 1.7B Q8 on Low/handheld, and templates on Minimum.
+- **Timing:** generation happens while the player is away, so 12.8 s per line set is fine for a contract's 10–15 nodes, run between shifts. At about 2–3 minutes per arc on CPU, it is still faster than a player gets to a contract.
+
+The second review is in `reviews/VOICE_REVIEW_2.md`.

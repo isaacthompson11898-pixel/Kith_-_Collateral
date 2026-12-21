@@ -168,6 +168,11 @@ ResolveResult Simulation::Resolve(BountyId id, Outcome outcome, const ResolveCon
     return r;
 }
 
+double Simulation::DeliverGoods(District d, Good g) {
+    if (int(d) >= kDistricts || int(g) >= kGoods) return 0.0;
+    return detail::DeliverGoods(world_, d, g);
+}
+
 std::vector<Lead> Simulation::Leads(BountyId id) const {
     std::vector<Lead> out;
     if (id < 0 || id >= BountyId(world_.bounties.size())) return out;

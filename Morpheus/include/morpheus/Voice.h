@@ -1,64 +1,39 @@
 #pragma once
-// Morpheus Voice: what the model is asked to write, and the checks a written line must pass.
-// The simulation decides; the model only phrases. Nothing here calls a model: a backend (llama.cpp in the
-// test harness, a UE subsystem later) takes VoicePrompt in and hands raw text back to ParseLines/CheckLine.
-// See VOICE.md.
+// Morpheus Voice: the lines a model is asked to write, and the checks a written line must pass.
+//
+// The simulation decides; the model only phrases. Every request is a LineSpec: who speaks (SpeakerCard),
+// to whom (Listener), where they are in a story (situation), the facts in their own words, and the one
+// direction the line must push (intent). Facts that matter to play (who, where, how much) are fill-ins
+// such as {mark} and {where} that the game renders, so the model can't get them wrong.
+// Story arcs (Story.h) build most LineSpecs; CrowdBarks covers people outside any storyline.
+// Nothing here calls a model. See VOICE.md.
 #include "morpheus/Simulation.h"
 
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
 
 namespace morpheus {
 
-/** Bark slots (VOICE.md section 3). Conversation sequences come later, as trees built by the sim. */
-enum class VoiceSlot : uint8_t {
-    Idle, SpotsRen, RecognisesRen, Flees, Cornered, Bargaining, Ambush, Witness, Count
-};
+// ---------------------------------------------------------------------------------------------
+// Who speaks
+// ---------------------------------------------------------------------------------------------
 
-struct SlotSpec {
-    VoiceSlot slot = VoiceSlot::Idle;
-    const char* name = "";
-    const char* when = "";          // the moment, told to the model
-    int variants = 2;
-    int maxWords = 14;
-    const char* placeholders = "";  // fill-ins the line may use, e.g. "{bribe}"
-};
-const SlotSpec& Spec(VoiceSlot s);
-const char* ToString(VoiceSlot s);
-
-enum class BeliefKind : uint8_t { Contract, Sighting, AboutRen, Hoarding, Memory, Level, Tie };
-
-/** Everything the model may know about one persona: who they are and what THEY believe (wrong rumours
- *  included). The same card goes to every model; only the backend's chat template differs. */
-struct PersonaCard {
+/** A crowd persona as a speaker: identity and voice only. Facts live on the LineSpec. */
+struct SpeakerCard {
     PersonaId id = kNone;
-    std::string name, job, level, faction, factionRole;
-    std::string pronouns;             // "he/him", "she/her", "they/them": the model never guesses
+    std::string name, pronouns, job, level, faction, factionRole;
     int age = 30;
-    std::vector<std::string> temperament;
+    std::vector<std::string> habits;  // temperament as speech habits ("clipped, few words")
     std::string mood;
-    std::string viewOfRen;            // built from rumours heard and memories, never from the truth
-    std::vector<std::string> believes;  // short facts as this persona holds them, most important first
-    std::vector<BeliefKind> beliefKinds;  // parallel to believes; each slot uses only some kinds
-    std::vector<std::string> allowedNames;  // proper names a line may use
-    std::vector<std::string> doesNotKnow;   // true facts this persona lacks; a line naming one is a leak
-    std::string witnessOf;            // the mark this persona thinks they saw (Witness slot)
-    std::string witnessWhere;         // where they think they saw them
-    std::string witnessOfPronouns;
-    double bribe = 0.0;               // what they offer if cornered (Bargaining fills {bribe})
-    /** Hard: a change can make an old line false, so it is dropped. Soft: tone only, rewrite when idle. */
-    uint64_t hardFingerprint = 0, softFingerprint = 0;
-
-    void Tell(BeliefKind k, const std::string& fact) { believes.push_back(fact); beliefKinds.push_back(k); }
+    bool protectedCast = false;       // named cast: authored lines only, never generated
 };
-
-PersonaCard BuildCard(const Simulation& sim, PersonaId id);
+SpeakerCard BuildSpeaker(const Simulation& sim, PersonaId id);
 
 /** Ren Vale's card. Ren is fixed (L0): authored here, never generated or changed by the simulation.
- *  publicFacts is what anyone in Mirethe could know or see, and is the only part that goes into a crowd
- *  persona's prompt. privateFacts is Ren's own story, kept for Ren's lines and for the writers, and never
- *  sent with an NPC prompt, so no stranger can know it. */
+ *  publicFacts is what anyone in Mirethe could know and is the only part a crowd prompt sees.
+ *  privateFacts is Ren's own story, kept for Ren's lines and the writers, never sent with an NPC prompt. */
 struct HeroCard {
     std::string name = "Ren Vale";
     std::string pronouns = "he/him";
@@ -67,38 +42,82 @@ struct HeroCard {
     std::vector<std::string> privateFacts;
 };
 const HeroCard& RenCard();
-/** Pronouns for a crowd persona: fixed per persona and derived from their name, so the world is unchanged. */
+/** Pronouns for a crowd persona: fixed per persona, derived from the name so the world is unchanged. */
 std::string PronounsFor(const std::string& name);
-/** The slots this persona needs lines for right now (a mark needs Flees, a sworn avenger Ambush...). */
-std::vector<VoiceSlot> SlotsFor(const Simulation& sim, PersonaId id);
-/** Who most needs lines, highest priority first (VOICE.md 6.3), ignoring presence. */
-std::vector<PersonaId> VoicePriority(const Simulation& sim, size_t maxCount);
+
+// ---------------------------------------------------------------------------------------------
+// What to write
+// ---------------------------------------------------------------------------------------------
+
+enum class Listener : uint8_t { Ren, Neighbour, Self, Crowd };
+const char* ToString(Listener l);
+
+struct LineSpec {
+    std::string kind;          // "witness.tells", "mark.cornered", "bark.idle"... picks the approved examples
+    Listener listener = Listener::Ren;
+    bool knowsRen = true;      // false: the speaker sees an unnamed hunter, and Ren's name is not allowed
+    std::string situation;     // where the speaker is in the story, in plain words
+    std::string intent;        // the one direction the line must push
+    std::vector<std::string> facts;  // in the speaker's own words (first person), may hold fill-ins
+    std::set<std::string> required;  // fill-ins every line must contain, e.g. "{where}"
+    std::set<std::string> allowed;   // fill-ins a line may contain (required ones included)
+    std::map<std::string, std::string> fills;  // rendered values, e.g. {where} -> "down on Foundation"
+    bool placeOnlyViaFill = false;   // a level name in the line itself is a contradiction ({where} carries it)
+    int maxWords = 14;
+    int variants = 2;    // good lines wanted
+    int candidates = 4;  // lines asked for; the ones that pass are kept
+    /** Hash of exactly what this line depends on. A change means a cached line could now be false. */
+    uint64_t fingerprint = 0;
+};
+/** Sets spec.fingerprint from kind, listener, facts, intent and fill values ({bribe} by key only:
+ *  amounts are rendered at display time and never make a line stale). */
+void Fingerprint(LineSpec& spec, PersonaId speaker);
+
+/** People outside any storyline: idle talk, a hunter walking past, recognising Ren. Never a mark's
+ *  contract (an overheard "they're after me" would give the mark away before the scan tells). */
+std::vector<LineSpec> CrowdBarks(const Simulation& sim, PersonaId id);
 
 struct VoicePrompt {
     std::string system, user;
-    int variants = 2;     // lines kept per slot
-    int candidates = 4;   // lines asked for; the ones that pass the checks are kept
-    int maxTokens = 120;
-    std::string jsonSchema;  // forces {"lines":[...]} on backends that support constrained output
+    int variants = 2, candidates = 4;
+    int maxTokens = 160;
+    uint64_t seed = 0;
+    std::string jsonSchema;
 };
-VoicePrompt BuildPrompt(const PersonaCard& card, VoiceSlot slot);
-std::string CardJson(const PersonaCard& card);
+/** Prompt order is fixed for prefix caching: style guide and rules, then the kind's examples, then the
+ *  speaker, then this line's story, facts and intent. */
+VoicePrompt BuildPrompt(const SpeakerCard& speaker, const LineSpec& spec);
 
-/** Pulls the lines out of a {"lines":[...]} reply. Tolerates text around the object. */
+/** Draft approved lines per kind, used as few-shot examples. DRAFT: Isaac signs these off. */
+const std::vector<std::string>& Examples(const std::string& kind);
+
+// ---------------------------------------------------------------------------------------------
+// Checking what came back
+// ---------------------------------------------------------------------------------------------
+
+/** Lines from a {"lines":[...]} reply. Never throws; drops empties and duplicates. */
 std::vector<std::string> ParseLines(const std::string& reply, bool* ok = nullptr);
 
 enum class LineReject : uint8_t {
-    None, Empty, TooLong, HasDigits, UnknownName, Leak, BadPlaceholder, Meta, WrongScript, Contradiction
+    None, Empty, TooLong, TooManySentences, NoEnding, HasNumber, UnknownName, MissingFill, UnknownFill,
+    Contradiction, RoleSlip, Cliche, WorldError, Meta, WrongScript, Copied
 };
 const char* ToString(LineReject r);
 
-/** Every name in the world, so a line naming someone this persona has no reason to know is caught. */
 struct NameIndex {
     std::set<std::string> tokens;  // lower-case first names and surnames of every persona
 };
 NameIndex BuildNameIndex(const World& w);
-LineReject CheckLine(const PersonaCard& card, VoiceSlot slot, const std::string& line, const NameIndex& names);
+LineReject CheckLine(const SpeakerCard& speaker, const LineSpec& spec, const std::string& line, const NameIndex& names);
+
+/** Replaces fill-ins with their values for display. */
+std::string RenderLine(const std::string& line, const std::map<std::string, std::string>& fills);
+/** The runtime picker's guard: cached lines still valid against the spec as it is now. */
+std::vector<std::string> StillValid(const SpeakerCard& speaker, const LineSpec& now, const std::vector<std::string>& cached,
+                                    const NameIndex& names);
 
 std::string JsonEscape(const std::string& s);
+/** A level as {where} holds it: "Foundation", "the Docks". The line supplies the preposition. */
+std::string PlacePhrase(District d);
 
 } // namespace morpheus

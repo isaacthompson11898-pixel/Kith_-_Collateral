@@ -1,0 +1,7 @@
+{
+  "_": "Model profile for the Qwen3 family (1.7B, 4B). Sampling is Qwen's published non-thinking setting. Swapping models means a new profile, not new code.",
+  "model_id": "qwen3",
+  "sampling": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 0.5},
+  "extra": {"chat_template_kwargs": {"enable_thinking": false}},
+  "constrained_output": true
+}

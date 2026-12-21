@@ -56,6 +56,7 @@ namespace morpheus {
     X(double, wage_base, 14.0, "Daily wage of a labourer on the bottom level")                                   \
     X(double, wage_level_mult, 1.35, "Wage multiplier per level up the city")                                    \
     X(double, trade_volume, 300.0, "People-days of a good one merchant moves per trade action")                                  \
+    X(double, fetch_volume, 400.0, "People-days of a good Ren hands over when a story branch sends him to fetch it")              \
     X(double, trade_min_margin, 0.25, "Price gap a merchant needs before moving goods")                          \
     X(double, hoard_greed_threshold, 0.75, "Merchants greedier than this hoard during shortages")                 \
     /* Needs and drives */                                                                                       \

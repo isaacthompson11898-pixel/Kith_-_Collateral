@@ -324,5 +324,12 @@ void TickNeeds(World& w) {
     }
 }
 
+double DeliverGoods(World& w, District d, Good g) {
+    // A fetch branch: Ren brings a load of the good to the level. Same units as a merchant's trade.
+    const double load = w.tuning.fetch_volume * PerCapita(w.tuning, int(g));
+    w.districts[int(d)].stock[int(g)] += load;
+    return load;
+}
+
 } // namespace detail
 } // namespace morpheus

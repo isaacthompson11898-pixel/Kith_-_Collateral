@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Download the test voice model into Morpheus/models/ (git-ignored) and verify its checksum.
 
-    python3 Morpheus/tools/fetch_model.py
+    python3 Morpheus/tools/fetch_model.py            # Qwen3-1.7B Q8_0, 1.8 GB
+    python3 Morpheus/tools/fetch_model.py qwen3-4b   # Qwen3-4B Q4_K_M, 2.5 GB
 
 Qwen3-1.7B, official GGUF from the Qwen team, Q8_0 (1.8 GB), Apache-2.0 licence (allows commercial
 shipping). To try another model, add an entry to MODELS; nothing else in Morpheus depends on which
@@ -18,6 +19,12 @@ MODELS = {
         "file": "Qwen3-1.7B-Q8_0.gguf",
         "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
         "licence": "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/LICENSE",
+    },
+    "qwen3-4b": {
+        "url": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+        "file": "Qwen3-4B-Q4_K_M.gguf",
+        "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+        "licence": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/LICENSE",
     },
 }
 

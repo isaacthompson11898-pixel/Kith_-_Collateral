@@ -1,7 +1,7 @@
 // Morpheus tests. Plain C++ (no framework) so they run anywhere the library builds.
 // The UE port mirrors the rule tests as KithCollateral.WorldSim.* automation tests.
 #include "Systems.h"
-#include "morpheus/Voice.h"
+#include "morpheus/Story.h"
 
 #include <algorithm>
 #include <chrono>
@@ -522,139 +522,261 @@ TEST(Population_StaysStableOverAYear) {
     for (const Faction& f : w.factions) CHECK(f.standingRen <= w.tuning.standing_cap && f.standingRen >= -w.tuning.standing_cap);
 }
 
-// Voice (VOICE.md) -----------------------------------------------------------------------------
+// Voice and Story (VOICE.md) ---------------------------------------------------------------------
 
-TEST(Voice_CheckLineCatchesBadLines) {
+/** A world where Ren has worked for a while and holds one accepted contract (as the voice harness plays). */
+Simulation VoiceWorld(uint64_t seed, BountyId* accepted) {
+    Simulation sim(seed);
+    sim.AdvanceDays(25);
+    *accepted = kNone;
+    for (const Bounty* b : sim.Board(2))
+        if (sim.Accept(b->id)) { *accepted = b->id; break; }
+    return sim;
+}
+
+LineSpec TestSpec(const std::string& kind) {
+    LineSpec s;
+    s.kind = kind;
+    s.maxWords = 14;
+    return s;
+}
+
+TEST(Voice_CheckerCatchesWhatTheReviewFound) {
     Simulation sim(11);
     sim.AdvanceDays(20);
     const World& w = sim.GetWorld();
-    const PersonaId id = VoicePriority(sim, 1).front();
-    const PersonaCard card = BuildCard(sim, id);
     const NameIndex names = BuildNameIndex(w);
-    // Someone in the world this persona has no reason to know.
+    const SpeakerCard c = BuildSpeaker(sim, w.personas[5].AtLarge() ? 5 : 6);
+    const std::string first = c.name.substr(0, c.name.find(' '));
     std::string stranger;
     for (const Persona& p : w.personas)
-        if (std::find(card.allowedNames.begin(), card.allowedNames.end(), p.name) == card.allowedNames.end()) { stranger = p.name; break; }
-    CHECK(!stranger.empty());
-    CHECK(CheckLine(card, VoiceSlot::Idle, "Same grind, different shift.", names) == LineReject::None);
-    CHECK(CheckLine(card, VoiceSlot::Idle, "Ren Vale again. Foundation never gets a break.", names) == LineReject::None);
-    CHECK(CheckLine(card, VoiceSlot::Idle, "Owe them 300 credits now.", names) == LineReject::HasDigits);
-    CHECK(CheckLine(card, VoiceSlot::Idle, "I saw " + stranger + " out back.", names) == LineReject::UnknownName);
-    CHECK(CheckLine(card, VoiceSlot::Idle, "Go ask the Brass Syndicate.", names) == LineReject::UnknownName);
-    CHECK(CheckLine(card, VoiceSlot::Idle, "As an AI I cannot say.", names) == LineReject::Meta);
-    CHECK(CheckLine(card, VoiceSlot::SpotsRen, "one two three four five six seven eight nine ten eleven twelve thirteen", names) == LineReject::TooLong);
-    CHECK(CheckLine(card, VoiceSlot::Idle, "Pay me {bribe} and walk.", names) == LineReject::BadPlaceholder);
-    CHECK(CheckLine(card, VoiceSlot::Bargaining, "Take {bribe} and forget my face.", names) == LineReject::None);
-    CHECK(CheckLine(card, VoiceSlot::Idle, "   ", names) == LineReject::Empty);
-    CHECK(CheckLine(card, VoiceSlot::Idle, "Same old \xe7\x9c\xbc\xe7\x9d\x9b.", names) == LineReject::WrongScript);
+        if (p.name != c.name) { stranger = p.name.substr(0, p.name.find(' ')); break; }
+    LineSpec s = TestSpec("bark.idle");
+    s.knowsRen = false;
+    auto check = [&](const std::string& l) { return CheckLine(c, s, l, names); };
+    CHECK(check("Purifier's down again. Boil it twice and hope.") == LineReject::Copied);  // an approved example
+    CHECK(check("Purifier's out, so we boil everything twice.") == LineReject::None);
+    CHECK(check("Not today, Hunter.") == LineReject::None);                     // a form of address, not a name
+    CHECK(check("Owe them 300 now.") == LineReject::HasNumber);
+    CHECK(check("Take fifty creds and forget my face.") == LineReject::HasNumber);  // numbers in words
+    CHECK(check("Saw " + stranger + " on the stairs.") == LineReject::UnknownName);
+    CHECK(check(stranger + " owes more than I do.") == LineReject::UnknownName);  // a real name at sentence start
+    CHECK(check("Ask the Brass Syndicate about it.") == LineReject::UnknownName);
+    CHECK(check("Leave me be, " + first + " has had enough.") == LineReject::RoleSlip);
+    CHECK(check("I swear the rations got thinner.") == LineReject::Cliche);
+    CHECK(check("One. Two. Done. Gone.") != LineReject::None);
+    CHECK(check("Rations got thinner and nobody says why") == LineReject::NoEnding);
+    CHECK(check("Run! \xF0\x9F\x98\xB1") == LineReject::WrongScript);   // emoji
+    CHECK(check("\xD0\x9D\xD0\xB5\xD1\x82, not me.") == LineReject::WrongScript);  // Cyrillic
+    CHECK(check("As an AI I can't say.") == LineReject::Meta);
+    CHECK(check("Pay me {bribe} and walk.") == LineReject::UnknownFill);
+    CHECK(check("Ren Vale on the stairs again.") == LineReject::UnknownName);  // idle: Ren not known here
+    LineSpec bargain = TestSpec("mark.bargain");
+    bargain.allowed = {"{bribe}"};
+    bargain.required = {"{bribe}"};
+    CHECK(CheckLine(c, bargain, "Take {bribe} and lose my face.", names) == LineReject::None);
+    CHECK(CheckLine(c, bargain, "Take it all and lose my face.", names) == LineReject::MissingFill);
+    LineSpec witness = TestSpec("witness.tells");
+    witness.allowed = {"{mark}", "{where}"};
+    witness.required = {"{where}"};
+    witness.placeOnlyViaFill = true;
+    CHECK(CheckLine(c, witness, "{mark}? Down on {where}. Saw them myself.", names) == LineReject::Copied);
+    CHECK(CheckLine(c, witness, "{mark}? {where}, not long back.", names) == LineReject::None);
+    CHECK(CheckLine(c, witness, "Try the docks, I think.", names) == LineReject::MissingFill);
+    CHECK(CheckLine(c, witness, "{where}, or maybe the docks.", names) == LineReject::Contradiction);
 }
 
-TEST(Voice_WrongWitnessCannotLeakTheTruth) {
-    int found = 0;
-    for (uint64_t seed = 1; seed <= 12 && !found; ++seed) {
-        Simulation sim(seed);
-        sim.AdvanceDays(30);
-        const World& w = sim.GetWorld();
-        const NameIndex names = BuildNameIndex(w);
-        for (const Persona& p : w.personas) {
-            if (!p.AtLarge()) continue;
-            const PersonaCard card = BuildCard(sim, p.id);
-            if (card.doesNotKnow.empty() || card.witnessOf.empty()) continue;
-            ++found;
-            const std::string truth = card.doesNotKnow.front();
-            CHECK(CheckLine(card, VoiceSlot::Witness, "Last I heard they went to " + truth + ".", names) == LineReject::Leak);
-            bool believesTruth = false;
-            for (const auto& b : card.believes) believesTruth |= b.find("around " + truth) != std::string::npos;
-            CHECK(!believesTruth);  // the card never carries what the persona does not know
-            CHECK(CheckLine(card, VoiceSlot::Witness, "Saw them round " + card.witnessWhere + ", I think.", names) == LineReject::None);
-            break;
-        }
-    }
-    CHECK(found > 0);
-}
-
-TEST(Voice_FingerprintsSplitFactsFromTone) {
-    Simulation sim(11);
-    sim.AdvanceDays(20);
-    const PersonaId id = VoicePriority(sim, 1).front();
-    const PersonaCard before = BuildCard(sim, id);
-    sim.MutableWorld().personas[id].hunger = 0.9f;  // tone only
-    const PersonaCard hungry = BuildCard(sim, id);
-    CHECK(hungry.hardFingerprint == before.hardFingerprint);
-    CHECK(hungry.softFingerprint != before.softFingerprint);
-    sim.MutableWorld().personas[id].swornAgainstRen = true;  // a fact: old lines could now be false
-    const PersonaCard sworn = BuildCard(sim, id);
-    CHECK(sworn.hardFingerprint != before.hardFingerprint);
-    bool ambush = false;
-    for (VoiceSlot s : SlotsFor(sim, id)) ambush |= s == VoiceSlot::Ambush;
-    CHECK(ambush);
-}
-
-TEST(Voice_NeverChangesTheWorld) {
-    Simulation sim(5);
-    sim.AdvanceDays(25);
-    const uint64_t h = sim.StateHash();
-    std::string all;
-    for (const Persona& p : sim.GetWorld().personas)
-        for (VoiceSlot s : SlotsFor(sim, p.id)) all += BuildPrompt(BuildCard(sim, p.id), s).user;
-    CHECK(!all.empty());
-    CHECK(sim.StateHash() == h);
-    Simulation again(5);
-    again.AdvanceDays(25);
-    std::string all2;
-    for (const Persona& p : again.GetWorld().personas)
-        for (VoiceSlot s : SlotsFor(again, p.id)) all2 += BuildPrompt(BuildCard(again, p.id), s).user;
-    CHECK(all == all2);  // same world, same requests
-}
-
-TEST(Voice_AcceptedMarkIsFirstInTheQueue) {
-    Simulation sim(11);
-    sim.AdvanceDays(20);
-    const Bounty* b = FirstPosted(sim, 2);
-    CHECK(b != nullptr);
-    if (!b) return;
-    const PersonaId mark = b->mark;
-    CHECK(sim.Accept(b->id));
-    CHECK(VoicePriority(sim, 3).front() == mark);
-    bool flees = false;
-    for (VoiceSlot s : SlotsFor(sim, mark)) flees |= s == VoiceSlot::Flees;
-    CHECK(flees);
-}
-
-TEST(Voice_ParseLinesReadsModelReplies) {
+TEST(Voice_ParseLinesNeverThrows) {
     bool ok = false;
-    auto v = ParseLines("Sure! {\"lines\": [\"Keep walking, hunter.\", \"Not \\\"me\\\", not today.\"]} hope that helps", &ok);
+    auto v = ParseLines("Sure! {\"lines\": [\"Keep walking.\", \"Keep walking.\", \"  \", \"Not \\\"me\\\".\"]} done", &ok);
     CHECK(ok);
-    CHECK(v.size() == 2);
-    CHECK(v.size() == 2 && v[1] == "Not \"me\", not today.");
+    CHECK(v.size() == 2);  // duplicate and empty dropped
+    v = ParseLines("{\"lines\": [\"bad \\uZZZZ escape\"]}", &ok);
+    CHECK(!ok);
+    CHECK(v.empty());
     ParseLines("{\"lines\": [\"cut off", &ok);
     CHECK(!ok);
 }
 
 TEST(Voice_RenIsAFixedCardAndHisStoryStaysPrivate) {
     const HeroCard& ren = RenCard();
-    CHECK(ren.name == "Ren Vale");
-    CHECK(ren.pronouns == "he/him");
-    CHECK(!ren.publicFacts.empty() && !ren.privateFacts.empty());
-    Simulation sim(11);
-    sim.AdvanceDays(30);
+    CHECK(ren.name == "Ren Vale" && ren.pronouns == "he/him");
+    BountyId id = kNone;
+    Simulation sim = VoiceWorld(11, &id);
     int prompts = 0;
-    for (PersonaId id : VoicePriority(sim, 30)) {
-        const PersonaCard card = BuildCard(sim, id);
-        CHECK(card.pronouns == "he/him" || card.pronouns == "she/her" || card.pronouns == "they/them");
-        CHECK(card.pronouns == PronounsFor(card.name));  // fixed per persona
-        for (VoiceSlot s : SlotsFor(sim, id)) {
-            const VoicePrompt p = BuildPrompt(card, s);
-            const std::string all = p.system + p.user;
-            ++prompts;
-            for (const auto& secret : ren.privateFacts) CHECK(all.find(secret) == std::string::npos);
-            CHECK(all.find("Teodor") == std::string::npos);
-            if (s == VoiceSlot::SpotsRen) CHECK(all.find("Ren") == std::string::npos);  // a stranger to them
-            else CHECK(all.find("Ren Vale (he/him)") != std::string::npos);
-            CHECK(p.user.find(card.name + " (" + card.pronouns + ")") != std::string::npos);
+    auto look = [&](PersonaId who, const LineSpec& spec) {
+        const SpeakerCard c = BuildSpeaker(sim, who);
+        const VoicePrompt p = BuildPrompt(c, spec);
+        const std::string all = p.system + p.user;
+        ++prompts;
+        for (const auto& secret : ren.privateFacts) CHECK(all.find(secret) == std::string::npos);
+        CHECK(all.find("Teodor") == std::string::npos);
+        if (!spec.knowsRen) CHECK(all.find("Ren") == std::string::npos);
+        else CHECK(all.find("Ren Vale (he/him)") != std::string::npos);
+        CHECK(p.user.find(c.name + " (" + c.pronouns + ")") != std::string::npos);
+        CHECK(c.pronouns == PronounsFor(c.name));
+    };
+    for (const StoryArc& arc : ArcsToVoice(sim, 2))
+        for (const StoryNode& n : arc.nodes) look(n.speaker, n.line);
+    for (const Persona& p : sim.GetWorld().personas)
+        if (p.id < 30)
+            for (const LineSpec& s : CrowdBarks(sim, p.id)) look(p.id, s);
+    CHECK(prompts > 20);
+}
+
+TEST(Story_ContractIsABranchingStoryOnATheme) {
+    int arcs = 0, hooks = 0, trades = 0, bargains = 0;
+    for (uint64_t seed = 1; seed <= 8; ++seed) {
+        BountyId id = kNone;
+        Simulation sim = VoiceWorld(seed, &id);
+        if (id == kNone) continue;
+        const StoryArc arc = BuildArc(sim, id);
+        const Bounty& b = sim.GetWorld().bounties[id];
+        ++arcs;
+        CHECK(!arc.nodes.empty());
+        CHECK(arc.entry >= 0 && arc.entry < int(arc.nodes.size()));
+        CHECK(arc.premise.find("{mark}") != std::string::npos);
+        bool hasCornered = false, hasKill = false, hasBargain = false;
+        for (size_t i = 0; i < arc.nodes.size(); ++i) {
+            const StoryNode& n = arc.nodes[i];
+            CHECK(n.id == int(i));
+            const Persona* sp = sim.GetWorld().P(n.speaker);
+            CHECK(sp && !sp->protectedCanon);                // named cast never get generated lines
+            CHECK(!n.line.intent.empty() && n.line.fingerprint != 0);
+            for (const auto& r : n.line.required) CHECK(n.line.fills.count(r) == 1);
+            for (const Branch& br : n.branches) CHECK(br.next >= -1 && br.next < int(arc.nodes.size()));
+            if (n.line.kind == "mark.cornered") {
+                hasCornered = true;
+                for (const Branch& br : n.branches) hasKill |= br.activity == Activity::Kill;
+            }
+            hasBargain |= n.line.kind == "mark.bargain";
+            hooks += n.beat == Beat::Hook;
+            trades += n.stance == "trade";
+            if (n.role == Role::Mark) CHECK(n.speaker == b.mark);
+        }
+        CHECK(hasCornered);
+        CHECK(hasKill == !b.aliveOnly);
+        CHECK(hasBargain == (b.bribe > 0.0));
+        bargains += hasBargain;
+    }
+    CHECK(arcs >= 5);
+    std::printf("    (%d arcs: %d hooks, %d trade witnesses, %d bargains)\n", arcs, hooks, trades, bargains);
+}
+
+TEST(Story_WitnessSaysWhatTheLeadsSay) {
+    int witnesses = 0;
+    for (uint64_t seed = 1; seed <= 8; ++seed) {
+        BountyId id = kNone;
+        Simulation sim = VoiceWorld(seed, &id);
+        if (id == kNone) continue;
+        const auto leads = sim.Leads(id);
+        for (const StoryNode& n : BuildArc(sim, id).nodes) {
+            if (n.role != Role::Witness || !n.line.fills.count("{where}")) continue;
+            ++witnesses;
+            CHECK(n.line.required.count("{where}") == 1);
+            bool matches = false;  // the bark's place is that witness's own lead, as the UI shows it
+            for (const Lead& l : leads)
+                if (l.witness == n.speaker && PlacePhrase(l.where) == n.line.fills.at("{where}")) matches = true;
+            CHECK(matches);
+            for (const Branch& br : n.branches)
+                if (br.activity == Activity::Track) CHECK(PlacePhrase(br.where) == n.line.fills.at("{where}"));
         }
     }
-    CHECK(prompts > 0);
+    CHECK(witnesses > 0);
+}
+
+TEST(Story_BranchesChangeTheWorld) {
+    BountyId id = kNone;
+    Simulation sim = VoiceWorld(11, &id);
+    CHECK(id != kNone);
+    if (id == kNone) return;
+    const StoryArc arc = BuildArc(sim, id);
+    for (const StoryNode& n : arc.nodes)
+        for (size_t i = 0; i < n.branches.size(); ++i)
+            if (n.branches[i].activity == Activity::Fetch) {
+                const double before = sim.GetWorld().districts[int(n.branches[i].where)].stock[int(n.branches[i].good)];
+                const BranchResult r = ApplyBranch(sim, arc, n.id, int(i));
+                CHECK(r.ok && r.delivered > 0.0);
+                CHECK(sim.GetWorld().districts[int(n.branches[i].where)].stock[int(n.branches[i].good)] > before);
+            }
+    for (const StoryNode& n : arc.nodes)
+        for (size_t i = 0; i < n.branches.size(); ++i)
+            if (n.branches[i].activity == Activity::Capture) {
+                const BranchResult r = ApplyBranch(sim, arc, n.id, int(i));
+                CHECK(r.ok);
+                CHECK(sim.GetWorld().bounties[id].state == BountyState::Completed);
+                CHECK(r.next >= 0 && arc.nodes[r.next].beat >= Beat::Resolution);
+                return;
+            }
+    CHECK(false);  // every arc can end in a capture
+}
+
+TEST(Voice_NeverChangesTheWorld) {
+    BountyId id = kNone;
+    Simulation sim = VoiceWorld(5, &id);
+    const uint64_t h = sim.StateHash();
+    std::string all;
+    for (const StoryArc& arc : ArcsToVoice(sim, 2))
+        for (const StoryNode& n : arc.nodes) all += BuildPrompt(BuildSpeaker(sim, n.speaker), n.line).user;
+    for (const Persona& p : sim.GetWorld().personas)
+        for (const LineSpec& s : CrowdBarks(sim, p.id)) all += BuildPrompt(BuildSpeaker(sim, p.id), s).user;
+    CHECK(!all.empty());
+    CHECK(sim.StateHash() == h);
+    BountyId id2 = kNone;
+    Simulation again = VoiceWorld(5, &id2);
+    std::string all2;
+    for (const StoryArc& arc : ArcsToVoice(again, 2))
+        for (const StoryNode& n : arc.nodes) all2 += BuildPrompt(BuildSpeaker(again, n.speaker), n.line).user;
+    for (const Persona& p : again.GetWorld().personas)
+        for (const LineSpec& s : CrowdBarks(again, p.id)) all2 += BuildPrompt(BuildSpeaker(again, p.id), s).user;
+    CHECK(all == all2);  // same world, same requests
+}
+
+TEST(Voice_FingerprintsAreAboutTheLineOnly) {
+    BountyId id = kNone;
+    Simulation sim = VoiceWorld(11, &id);
+    if (id == kNone) { CHECK(false); return; }
+    auto cornered = [&](const Simulation& s) {
+        for (const StoryNode& n : BuildArc(s, id).nodes)
+            if (n.line.kind == "mark.cornered") return n.line.fingerprint;
+        return uint64_t(0);
+    };
+    const uint64_t before = cornered(sim);
+    // Something unrelated to the cornered mark's line: a stranger's hunger and a new rumour elsewhere.
+    World& w = sim.MutableWorld();
+    for (Persona& p : w.personas)
+        if (p.id != w.bounties[id].mark) { p.hunger = 0.95f; break; }
+    w.bounties[id].bribe += 50.0;  // amounts are rendered at display time
+    CHECK(cornered(sim) == before);
+    w.bounties[id].offence = "something else entirely";
+    CHECK(cornered(sim) != before);  // a fact the line uses
+}
+
+TEST(Voice_StaleCachedLinesAreDroppedWhenPicked) {
+    Simulation sim(11);
+    sim.AdvanceDays(5);
+    const NameIndex names = BuildNameIndex(sim.GetWorld());
+    const SpeakerCard c = BuildSpeaker(sim, 3);
+    LineSpec then = TestSpec("bark.recognises_ren");
+    then.knowsRen = true;
+    then.allowed = {"{victim}"};
+    const std::vector<std::string> cached = {"Vale. I know what you did to {victim}.", "That one sells mercy, they say."};
+    CHECK(StillValid(c, then, cached, names).size() == 2);
+    LineSpec now = then;
+    now.allowed.clear();  // the rumour is gone from the card: lines that use it are dropped
+    CHECK(StillValid(c, now, cached, names).size() == 1);
+    CHECK(RenderLine("{mark}? {where}.", {{"{mark}", "Sev Sallow"}, {"{where}", "the Docks"}}) == "Sev Sallow? The Docks.");
+}
+
+TEST(Voice_CrowdBarksNeverGiveAMarkAway) {
+    BountyId id = kNone;
+    Simulation sim = VoiceWorld(11, &id);
+    if (id == kNone) { CHECK(false); return; }
+    const PersonaId mark = sim.GetWorld().bounties[id].mark;
+    for (const LineSpec& s : CrowdBarks(sim, mark))
+        for (const auto& f : s.facts) CHECK(f.find("contract") == std::string::npos);
+    for (const Persona& p : sim.GetWorld().personas)
+        if (p.protectedCanon) CHECK(CrowdBarks(sim, p.id).empty());
 }
 
 TEST(Performance_AYearIsCheap) {

@@ -5,7 +5,8 @@
     python3 tools/voice_run.py requests.jsonl results.tsv [--url http://127.0.0.1:8080] [--limit N]
 
 Standard library only. The server applies the model's own chat template, so swapping the model file
-changes nothing here. Output columns: key, seconds, prompt tokens, completion tokens, reply.
+changes nothing here. Output columns: key, wall seconds, prompt ms, generation ms, prompt tokens,
+completion tokens, reply. Sampling and model-specific extras come from --profile (data/voice_profiles/).
 """
 import argparse
 import json
@@ -20,9 +21,14 @@ def main() -> int:
     ap.add_argument("results")
     ap.add_argument("--url", default="http://127.0.0.1:8080")
     ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--profile", default=None, help="model profile JSON (sampling and model-specific extras)")
     ap.add_argument("--no-schema", action="store_true", help="do not force the JSON shape (tests an unconstrained model)")
     a = ap.parse_args()
+
+    profile = {"sampling": {"temperature": 0.7, "top_p": 0.8}, "extra": {}, "constrained_output": True}
+    if a.profile:
+        with open(a.profile, encoding="utf-8") as f:
+            profile = json.load(f)
 
     with open(a.requests, encoding="utf-8") as f:
         reqs = [json.loads(line) for line in f if line.strip()]
@@ -34,14 +40,11 @@ def main() -> int:
             body = {
                 "messages": [{"role": "system", "content": r["system"]}, {"role": "user", "content": r["user"]}],
                 "max_tokens": r["max_tokens"],
-                # Qwen3 non-thinking settings; harmless for other models.
-                "temperature": 0.7,
-                "top_p": 0.8,
-                "top_k": 20,
-                "seed": a.seed,
-                "chat_template_kwargs": {"enable_thinking": False},
+                "seed": r["seed"],  # per line, from its fingerprint: a retry with a new fingerprint changes it
             }
-            if not a.no_schema:
+            body.update(profile.get("sampling", {}))
+            body.update(profile.get("extra", {}))
+            if profile.get("constrained_output", True) and not a.no_schema:
                 body["response_format"] = {"type": "json_schema", "json_schema": {"name": "lines", "schema": r["schema"]}}
             t0 = time.time()
             req = urllib.request.Request(a.url + "/v1/chat/completions", data=json.dumps(body).encode(),
@@ -52,13 +55,14 @@ def main() -> int:
             reply = data["choices"][0]["message"]["content"] or ""
             timings = data.get("timings", {})
             usage = data.get("usage", {})
-            seconds = timings.get("predicted_ms", wall * 1000) / 1000.0
+            prompt_ms = timings.get("prompt_ms", 0.0)
+            gen_ms = timings.get("predicted_ms", 0.0)
             ptok = usage.get("prompt_tokens", 0)
             ctok = usage.get("completion_tokens", 0)
             flat = " ".join(reply.split())
-            out.write(f"{r['key']}\t{seconds:.3f}\t{ptok}\t{ctok}\t{flat}\n")
+            out.write(f"{r['key']}\t{wall:.3f}\t{prompt_ms:.1f}\t{gen_ms:.1f}\t{ptok}\t{ctok}\t{flat}\n")
             out.flush()
-            print(f"[{i + 1}/{len(reqs)}] {r['persona']:<18} {r['slot']:<15} {wall:5.1f}s  {flat}", flush=True)
+            print(f"[{i + 1}/{len(reqs)}] {r['persona']:<18} {r['kind']:<20} {wall:5.1f}s  {flat}", flush=True)
     return 0
 
 
