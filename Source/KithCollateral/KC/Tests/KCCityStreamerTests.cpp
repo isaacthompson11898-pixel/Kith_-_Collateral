@@ -956,6 +956,10 @@ bool FKCStreamerDetailTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("every lamp near enough is lit, up to the cap"), Near->GetLitLampCount() >= FMath::Min(InReach, Near->MaxLampLights) && Near->GetLitLampCount() <= Near->MaxLampLights);
 	Near->UpdateLampLights(View + FVector(0.f, 0.f, 500000.f));
 	TestEqual(TEXT("lights go out away from the lamps"), Near->GetLitLampCount(), 0);
+	Near->ApplyNightGlow(0.f);	// broad daylight
+	Near->UpdateLampLights(View);
+	TestEqual(TEXT("lamps are off by day"), Near->GetLitLampCount(), 0);
+	Near->ApplyNightGlow(1.f);
 
 	// Moving away drops the detail again (rebuilt within the normal tile budget).
 	Near->UpdateAround(View + FVector(260000.f, 0.f, 0.f), 0.f, 0);
@@ -1331,8 +1335,12 @@ bool FKCStreamerNightGlowTest::RunTest(const FString& Parameters)
 	Streamer->NightGlowMaterials = { Windows };
 	Streamer->NightGlowParameter = TEXT("GlowIntensity");
 	Streamer->NightGlowAmount = 4.f;
+	// A hand-built building already in the level, using the same window material.
+	AStaticMeshActor* HandBuilt = World->SpawnActor<AStaticMeshActor>(FVector(-5000000.f, 0.f, 0.f), FRotator::ZeroRotator);
+	HandBuilt->GetStaticMeshComponent()->SetStaticMesh(Tower);
 	World->BeginPlay();
 	Streamer->UpdateAround(FVector(50000.f, 50000.f, 0.f), 0.f, 0);
+	Streamer->GlowLevelBuildings();	// BeginPlay does this in a real level
 	Streamer->ApplyNightGlow(0.25f);
 
 	int32 Towers = 0, Glowing = 0, Shared = 0;
@@ -1355,6 +1363,7 @@ bool FKCStreamerNightGlowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("towers were built"), Towers > 0);
 	TestEqual(TEXT("every tower's windows follow the night value (4 x 0.25)"), Glowing, Towers);
 	TestEqual(TEXT("one dynamic material shared by all"), Shared, Towers);
+	TestTrue(TEXT("the hand-built city's buildings share it too"), HandBuilt->GetStaticMeshComponent()->GetMaterial(0) == First);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

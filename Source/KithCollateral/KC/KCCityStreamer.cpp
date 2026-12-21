@@ -106,6 +106,44 @@ void AKCCityStreamer::BeginPlay()
 		}
 		Exclusions.Add(Box);
 	}
+	GlowLevelBuildings();
+}
+
+void AKCCityStreamer::GlowLevelBuildings()
+{
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (*It == this)
+		{
+			continue;
+		}
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(*It);
+		for (UStaticMeshComponent* Mesh : Meshes)
+		{
+			for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+			{
+				if (UMaterialInstanceDynamic* Glow = NightGlowFor(Mesh->GetMaterial(Slot)))
+				{
+					Mesh->SetMaterial(Slot, Glow);
+				}
+			}
+		}
+	}
+}
+
+UMaterialInstanceDynamic* AKCCityStreamer::NightGlowFor(UMaterialInterface* Material)
+{
+	if (!Material || !NightGlowMaterials.Contains(Material))
+	{
+		return nullptr;
+	}
+	TObjectPtr<UMaterialInstanceDynamic>& Glow = NightGlows.FindOrAdd(Material);
+	if (!Glow)
+	{
+		Glow = UMaterialInstanceDynamic::Create(Material, this);
+		Glow->SetScalarParameterValue(NightGlowParameter, NightGlowAmount * LastNight);
+	}
+	return Glow;
 }
 
 void AKCCityStreamer::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -639,7 +677,8 @@ void AKCCityStreamer::UpdateLampLights(const FVector& View)
 		}
 	}
 	Bulbs.Sort([&View](const FVector& A, const FVector& B) { return FVector::DistSquared(A, View) < FVector::DistSquared(B, View); });
-	const int32 Lit = FMath::Min(Bulbs.Num(), MaxLampLights);
+	// Lamps come on with the night (LastNight follows the day-night actor; 1 when there is none) and are off by day.
+	const int32 Lit = LastNight > 0.02f ? FMath::Min(Bulbs.Num(), MaxLampLights) : 0;
 	while (LampLights.Num() < Lit)
 	{
 		USpotLightComponent* Light = NewObject<USpotLightComponent>(this);
@@ -665,7 +704,7 @@ void AKCCityStreamer::UpdateLampLights(const FVector& View)
 		if (bOn)
 		{
 			Light->SetWorldLocationAndRotation(Bulbs[i], FRotator(-90.f, 0.f, 0.f));	// shining straight down
-			Light->SetIntensity(LampLightIntensity);
+			Light->SetIntensity(LampLightIntensity * LastNight);
 			Light->SetLightColor(LampLightColor);
 		}
 	}
@@ -2168,15 +2207,8 @@ UHierarchicalInstancedStaticMeshComponent* AKCCityStreamer::TakeComponent(UStati
 		const TArray<FStaticMaterial>& Slots = Mesh->GetStaticMaterials();
 		for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
 		{
-			UMaterialInterface* Material = Slots[Slot].MaterialInterface;
-			if (Material && NightGlowMaterials.Contains(Material))
+			if (UMaterialInstanceDynamic* Glow = NightGlowFor(Slots[Slot].MaterialInterface))
 			{
-				TObjectPtr<UMaterialInstanceDynamic>& Glow = NightGlows.FindOrAdd(Material);
-				if (!Glow)
-				{
-					Glow = UMaterialInstanceDynamic::Create(Material, this);
-					Glow->SetScalarParameterValue(NightGlowParameter, NightGlowAmount * LastNight);
-				}
 				Part->SetMaterial(Slot, Glow);
 			}
 		}

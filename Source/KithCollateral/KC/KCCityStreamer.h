@@ -691,6 +691,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Night")
 	TObjectPtr<UMaterialParameterCollection> CityParameters;
 
+	/** The hand-built city's buildings light their windows with the night too: every static mesh in the level using a
+	 *  NightGlowMaterials entry gets the same shared dynamic copy as the streamed buildings (done at BeginPlay). */
+	void GlowLevelBuildings();
+
 	/** Sets the night glow (0 day .. 1 night) on every streamed building using NightGlowMaterials. */
 	void ApplyNightGlow(float Night);
 
@@ -815,6 +819,8 @@ private:
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInstanceDynamic>> NightGlows;
 	float LastNight = 1.f;
+	/** The shared night-glow copy of Material, or null if it isn't one of NightGlowMaterials. */
+	UMaterialInstanceDynamic* NightGlowFor(UMaterialInterface* Material);
 	/** One per SkyCars entry. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> SkyCarParts;
