@@ -1,0 +1,332 @@
+# Morpheus Voice: NPC dialogue through a swappable model
+
+Status: design, not built. This covers what the simulation must hand the model, what the model writes, and how the model can be swapped for a bigger one when hardware allows, with no code change.
+
+## 1. The one rule
+
+**The simulation decides; the model only phrases.**
+
+Morpheus decides everything that matters:
+- facts and outcomes
+- who knows what, and who believes something wrong
+- every number
+- the shape of a conversation and the player's choices
+- consequences
+
+The model turns a structured request into words. So:
+
+- **Changing the model changes how people sound, never what happens.** Saves, the world and the tests don't depend on which model is installed.
+- **The game is complete with no model at all.** Every line slot has an approved template. The model is an upgrade to the voice, not a dependency.
+- **Nothing is generated while the player waits.** Lines are written while the character is away from Ren. In an encounter the game only looks lines up.
+
+## 2. The pipeline
+
+```
+Morpheus sim (deterministic, never reads lines back)
+  │  events, beliefs, ties, presence
+  ▼
+1 Context builder   persona card: who they are, what THEY believe, allowed names/numbers
+2 Job planner       which lines are stale, for whom, how urgent
+3 Scheduler         when to run, within the measured hardware budget
+4 Backend  ◄─ swap  the model (or templates, or a fake for tests)
+5 Validator         rejects lines that break the card
+6 Line cache        keyed by fingerprint, saved beside the world
+  ▼
+7 Runtime picker    in the encounter: cached line, else template. Never calls the model.
+```
+
+| Stage | Lives in | Model-specific? |
+|---|---|---|
+| 1 Context builder | Morpheus core | No |
+| 2 Job planner | Morpheus core | No |
+| 3 Scheduler | Morpheus core (reads backend speed) | No, it only reads measured numbers |
+| 4 Backend | Plug-in behind an interface | **Yes, the only part that is** |
+| 5 Validator | Morpheus core | No |
+| 6 Line cache | Morpheus core, saved by the game | No (records which model wrote each line) |
+| 7 Runtime picker | Unreal game code | No |
+
+## 3. What runs through the model
+
+Each job is a fixed kind of writing. The sim supplies the structure and the facts; the model writes only the words.
+
+| Job | The sim supplies | The model writes | Size | Minimum tier |
+|---|---|---|---|---|
+| **Barks** | slot (idle, spots Ren, recognises Ren, flees, cornered, bargaining, ambush, witness), mood, 1–3 card facts | 1–3 variants per slot | ≤ 14 words each | 1 |
+| **Conversation sequences** | the tree: nodes, Ren's choices, what each choice does, the fact each node may reveal | the NPC line at each node | ≤ 40 words a node, 3–6 nodes | 2 |
+| **Rumour retelling** | the rumour as this persona heard it, distortion included | how this person tells it | ≤ 30 words | 2 |
+| **Street talk** | two personas, a district event, their stances | a 2–4 line exchange | ≤ 60 words | 3 |
+| **News board** | a world event and its district | one headline and one line | ≤ 25 words | 3 |
+| **Contract brief flavour** | the bounty | **not generated** while the rule "Isaac approves every bounty brief" stands; briefs stay templated | none | none |
+
+The model never writes:
+- new names (people, factions and places come from the sim)
+- numbers (prices, pay and debt go in as placeholders, filled at display time)
+- which choices Ren has or what they do
+- anything the persona doesn't believe
+
+**Conversation sequences are set trees, not chat.** The player picks from choices the sim built, so there is no free typing and no live generation. Lines may hold fill-ins like `{price}` or `{mark_name}`, so small changes need no rewrite.
+
+**Each conversation the sim needs to build:**
+- **Greeting.** Its tone comes from opinion of Ren.
+- **Lead.** A witness tells where they saw the mark, which may be wrong.
+- **Bargain.** The mark offers a bribe; Ren can take it, refuse it or push.
+- **Grudge.** Someone Ren wronged; Ren can talk it down or it turns to a fight.
+- **Plea.** The cornered mark.
+- **Requester.** The person who posted the contract, at hand-in.
+
+## 4. Making the model swappable
+
+### 4.1 The backend contract
+
+One interface. Everything above and below it is model-agnostic.
+
+```cpp
+struct VoiceRequest {
+    JobId       id;
+    JobKind     kind;            // Bark, Sequence, Rumour, StreetTalk, News
+    std::string card;            // persona card, structured JSON, same for every model
+    SlotSpec    slot;            // what to write, limits, allowed facts
+    int         maxOutputTokens;
+    uint64_t    seed;            // same model + same seed -> same text (best effort)
+};
+
+struct VoiceResult {
+    JobId       id;
+    enum class Status { Ok, Failed, Cancelled } status;
+    std::vector<std::string> lines;
+    int    promptTokens = 0, outputTokens = 0;
+    double seconds = 0;
+};
+
+struct BackendInfo {
+    std::string modelId, profileVersion;
+    int    qualityTier;          // 0 templates .. 3
+    int    contextTokens;
+    double tokensPerSecond;      // measured on this machine, not claimed
+    double tokensPerWord;        // measured on this model's tokenizer
+    bool   constrainedOutput;    // can force the {"lines":[...]} shape
+    std::set<JobKind> jobs;      // which jobs it is trusted with
+};
+
+class IVoiceBackend {
+public:
+    virtual ~IVoiceBackend() = default;
+    virtual BackendInfo Info() const = 0;
+    virtual bool Submit(const VoiceRequest&) = 0;   // never blocks
+    virtual bool Poll(VoiceResult& out) = 0;        // never blocks
+    virtual void Cancel(JobId) = 0;
+};
+```
+
+**Backends:**
+- **TemplateBackend:** tier 0. Always present, and also the fallback.
+- **FakeBackend:** for tests. Deterministic, and can be set to emit bad lines on purpose.
+- **LocalModelBackend:** runs any local model file through a runner such as llama.cpp.
+- **RemoteBackend:** optional and off by default. Only if Isaac ever allows a network model (V4).
+
+### 4.2 The model profile (data, not code)
+
+Swapping the model means a new model file plus a profile file. No rebuild, and the sim is unchanged.
+
+```json
+{
+  "model_id": "example-3b-q4",
+  "file": "Models/example-3b-q4.gguf",
+  "licence_ok_for_shipping": true,
+  "prompt_format": "chatml",
+  "stop": ["</s>"],
+  "context_tokens": 4096,
+  "sampling": { "temperature": 0.8, "top_p": 0.9 },
+  "grammar": "Voice/lines.gbnf",
+  "quality_tier": 2,
+  "jobs": ["Bark", "Sequence", "Rumour"],
+  "variants_per_bark": 2,
+  "style_prompt": "Voice/style_mirethe.txt"
+}
+```
+
+- **The persona card is the same for every model.** Only a small prompt formatter turns it into the format a given model expects (chat template, wording that suits it), and that is chosen by `prompt_format`.
+- **Constrained output (a grammar) forces the reply into `{"lines":[...]}`.** Small models break format often without it. Models that can't be constrained get the stricter validator path and one retry.
+
+### 4.3 Run the model in its own process
+
+Recommendation: the game starts the model runner as a child process and talks to it over a local pipe. This gives:
+- **Crash isolation:** a model crash or out-of-memory error drops to templates, and the game keeps running.
+- **Swapping and updating the runner without rebuilding the game.**
+- **CPU or GPU placement chosen at launch.**
+- **Licences stay separate** from the game binary.
+
+This needs a new plugin or process launcher, which is a Tier 3 change. **It needs Isaac's yes (V2).**
+
+## 5. Hardware tiers and choosing one
+
+| Tier | Example hardware | Backend | What's on |
+|---|---|---|---|
+| 0 | Anything; minimum spec | Templates | All slots, approved template variants |
+| 1 | CPU only, 16 GB RAM | ~1–3B, 4-bit, CPU | Barks for top-priority personas (mark, avengers, witnesses) |
+| 2 | Mid GPU with spare VRAM | ~3–8B, 4-bit, GPU | Barks for the level, plus sequences and rumour retellings |
+| 3 | Large GPU, or a second GPU | Larger model | Everything, including street talk and the news board, with more variants |
+
+The sizes and speeds are assumptions until we measure on real machines.
+
+**Choosing a tier:**
+1. **On first launch, or after the model or driver changes,** run a fixed benchmark. It runs three set cards while the game renders a benchmark scene, and measures tokens per second, VRAM headroom and frame-time cost.
+2. **Pick the highest tier** whose budget fits and whose frame-time cost stays under a limit, set in `DA_Tuning`.
+3. **The player can lower the tier in options.** Raising it above what the hardware passed shows a warning.
+4. **Each session,** the scheduler keeps a running average of the real speed and adapts. A slower machine does less; it never stalls.
+
+## 6. Planner and scheduler
+
+### 6.1 Presence
+
+The game reports Ren's level and nearby actors. Each persona is in one of three states:
+
+| State | Meaning | Generation |
+|---|---|---|
+| Present | in the encounter, or within talk range | **never**; jobs for them are paused or cancelled |
+| Nearby | same level and sub-area | allowed, high priority (likely to meet soon) |
+| Away | everyone else | allowed |
+
+### 6.2 Fingerprints: what makes a line stale
+
+Each slot depends on a small set of facts. Those facts are hashed into two fingerprints:
+
+- **Hard (facts):**
+  - their faction and role
+  - a bounty on them, or one they posted
+  - what they believe about Ren and the mark
+  - grudge and sworn status
+  - alive or dead, and their level
+
+  A change makes the old line **unusable**: it could say something false. The template stands in until the line is rewritten.
+- **Soft (tone):**
+  - mood, hunger, and unrest on their level
+
+  A change makes the old line **usable but due**: it is rewritten when there is spare budget.
+
+### 6.3 Priority
+
+`priority = base × staleness × presence`
+
+| Who | Base |
+|---|---|
+| Mark of Ren's accepted contract | 100 |
+| Sworn avenger on Ren's level or the next | 80 |
+| Witness holding a lead on an accepted contract | 70 |
+| Requester of an accepted contract | 60 |
+| Personas on the level Ren is heading to | 50 |
+| Recurring named cast | 40 |
+| Everyone else | 10 |
+
+Presence multiplies it: nearby ×2, away ×1, present ×0.
+
+### 6.4 Windows and budget
+
+| Window | When | Budget |
+|---|---|---|
+| Big | a shift advances (contract close, lift ride, rest) | measured tokens/s × window length × 0.7 |
+| Trickle | free roam | a capped tokens/s, so frame time holds |
+| Hold | in a conversation or combat | only jobs for away personas, and only at tier 2 or above where the benchmark showed no frame-time cost |
+
+The planner fills each window by priority. Whatever doesn't fit waits, and its slots use templates meanwhile.
+
+If a persona's hard fingerprint changes mid-job, that job is cancelled and requeued.
+
+**Lift rides and rest double as loading time for the voice.**
+
+## 7. Validator
+
+Every generated line passes these checks before it's cached:
+
+1. **Shape:** it parses, has the right number of lines, and stays under the length limit.
+2. **Names:** every proper noun is on the card's allow-list. This also stops it inventing people or factions.
+3. **Numbers:** no digits; numbers only through placeholders.
+4. **Knowledge:** no terms from the card's "doesn't know" list. That list holds the true facts this persona doesn't hold, such as the mark's real location when they only heard a wrong rumour.
+5. **Cast:** protected cast are only mentioned in the ways their card allows.
+6. **Tone:** a per-persona word list, plus a global blocked list.
+7. **Meta:** no talk of AI, models, games or the player.
+
+**On a failure:** retry once with a new seed. If it fails again, use the template. Every reject is logged per model, and those logs feed the eval gate in section 10.
+
+## 8. Line cache and model upgrades
+
+Key: persona + slot + hard fingerprint.
+
+Each entry stores:
+- the lines
+- the soft fingerprint
+- the model id, profile version and quality tier
+- the validator result
+- the review status
+
+Rules:
+- **Saved beside the save game, as its own file.** Losing it is harmless; it regenerates. The world's state hash never includes it.
+- **Upgrading the model:** lines from a lower tier stay valid. They are rewritten using spare budget, highest priority first.
+- **Downgrading:** higher-tier lines are kept until their fingerprint changes.
+- **Size cap** set in `DA_Tuning`. Dead or departed personas are dropped first.
+
+## 9. Approval (refines D2)
+
+The L0 rule says Isaac approves every line of dialogue. Runtime generation can't meet that line by line, so the same pipeline supports three modes:
+
+| Mode | How it works | Meets L0 as written? |
+|---|---|---|
+| **A. Author-time** | The pipeline runs at dev time over many generated worlds. Lines are reviewed in a tool, and approved lines become the template pool. No model ships with the game. | Yes |
+| **B. Bounded runtime** | Isaac approves the slot specs, style guide and templates. The validator enforces them. Cached lines are sampled for review in dev builds. | No; it needs an L0 change |
+| **C. Mixed** | Barks are generated at runtime (low risk, short). Sequences come from the approved author-time pool. | Needs an L0 change for barks only |
+
+Recommendation: build so all three work, since the code is the same. Start with **A**. It needs no shipped model, so hardware isn't a blocker for launch. Then decide on B or C once a model is measured.
+
+## 10. Accepting a new model (the gate)
+
+Run `morpheus_voice_eval` on the target hardware before any model gets a profile. It has to pass:
+
+| Check | Pass |
+|---|---|
+| Validator pass rate on 200 golden cards | ≥ 95 % |
+| Knowledge leaks on the golden set | 0 |
+| Speed and VRAM on the target PC | fits the tier it claims |
+| Frame-time cost while the benchmark scene renders | under the `DA_Tuning` limit |
+| Human read of 30 samples | Isaac signs off on the voice |
+| Licence | allows commercial redistribution |
+
+The golden cards come from real Morpheus worlds (fixed seeds), so they cover what the game actually asks.
+
+## 11. Determinism
+
+- The sim never reads lines, so the world is identical with any model or none, and the existing determinism tests still hold.
+- With the same model, seed and card, the output should be the same, which helps bug reports. This is best effort: GPU maths can differ between drivers.
+- All tests use FakeBackend or TemplateBackend, never a real model.
+
+## 12. Build order
+
+Everything up to step 6 can be built and tested here with no model.
+
+1. **Presence and fingerprints** (hard and soft) in Morpheus.
+2. **Persona card, slot specs and the conversation-tree schema,** including the "doesn't know" list.
+3. **Job planner and scheduler** with windows, priority and budget, driven by FakeBackend.
+4. **Validator, cache and TemplateBackend.**
+5. **Backend interface and the profile loader.**
+6. **`morpheus_voice_eval`** with golden cards, plus the author-time export for mode A.
+7. **LocalModelBackend in a child process, plus the Unreal subsystem.** This is Tier 3: it needs Isaac's yes (V2).
+
+Tests to add with the build:
+- No job is ever planned for a present persona.
+- A hard fingerprint change makes a cached line unusable and falls back to the template.
+- A soft change keeps the line.
+- The runtime picker never waits on a backend.
+- The queue order follows priority.
+- The budget is never exceeded.
+- The validator rejects unknown names, digits and knowledge leaks.
+- Swapping FakeBackend for TemplateBackend changes no world state hash.
+- The cache survives a save and reload.
+
+## 13. Decisions for Isaac
+
+| # | Decision | Options |
+|---|---|---|
+| V1 | Approval mode (refines D2) | A author-time / B bounded runtime / C mixed |
+| V2 | Model in a child process with a new plugin (Tier 3) | yes / no |
+| V3 | Is a template-only game acceptable at minimum spec? | yes (recommended) / no |
+| V4 | Ever allow a network model? | never / opt-in |
+| V5 | First model family to evaluate | must pass the licence check first |
