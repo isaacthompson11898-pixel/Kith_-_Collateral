@@ -9,7 +9,7 @@ NPC dialogue (barks and set conversations written by a swappable local model whi
 
 ```bash
 cmake -S Morpheus -B build/morpheus && cmake --build build/morpheus -j
-build/morpheus/morpheus_tests                       # 22 tests: rules, storylines, determinism, performance
+build/morpheus/morpheus_tests                       # 46 tests: rules, storylines, wards, determinism, performance
 build/morpheus/morpheus_cli --days 120 --seed 11 --play --levels 2
 build/morpheus/morpheus_cli --profile war --days 90 # director profiles: kith (default), sandbox, war, cosy
 build/morpheus/morpheus_cli --tuning Morpheus/data/tuning.json --chronicle all
