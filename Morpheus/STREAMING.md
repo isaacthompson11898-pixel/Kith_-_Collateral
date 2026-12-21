@@ -25,7 +25,7 @@ Ring  ->  Segment  ->  Ward type  ->  Band
 |---|---|---|
 | **Ring** (`Q`) | Distance from the level's centre, in rings | `Q0` the centre (the core), `Q1` the first ring outside it, `Q2`, `Q3`… Past the last ring, where buildings thin out, is the **Outskirts** (`QX`). |
 | **Segment** | Compass direction from the centre | `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW`. `Q0` has no segment. |
-| **Ward type** | What the ward is for | water treatment, market, housing stack, freight yard, clinic, workshop row… (a fixed list, per level) |
+| **Ward type** | What the ward is for | a fixed list per level (section 2.6) |
 | **Band** | Height within the level's map | upper, mid, lower city |
 
 The pieces are written two ways:
@@ -37,8 +37,8 @@ The outskirts need no type: `FND-QX-SW` is *the southwest outskirts*.
 ### 2.2 How the grid is made
 
 The grid is generated in the editor, then level design checks it.
-- **Rings:** each level map has a centre point. Rings are **2 km wide** (`ward_ring_width_m` = 2000, in `DA_Tuning`), so `Q0` is the core out to 2 km, `Q1` runs 2–4 km, and so on. Wider rings mean fewer, larger wards and fewer ward volumes to manage; raise the value if testing shows too many.
-- **Where the outskirts start:** the density of streamed buildings sets this. When the grid is built, the tool counts the buildings that stream in per ring segment. Where that count falls below `ward_outskirts_density`, the rest of that segment is Outskirts. There's no hand-placed boundary, so it follows the city as built: if level design adds buildings further out, the rings move out with them.
+- **Rings:** each level map's centre point is the **geometric centre of its map bounds**, computed automatically. Rings are **2 km wide** (`ward_ring_width_m` = 2000, in `DA_Tuning`), so `Q0` is the core out to 2 km, `Q1` runs 2–4 km, and so on. Wider rings mean fewer, larger wards and fewer ward volumes to manage; raise the value if testing shows too many.
+- **Where the outskirts start:** the density of streamed buildings sets this. When the grid is built, the tool counts the buildings that stream in per ring segment. Where that count falls below `ward_outskirts_frac` (0.25) of the level's median buildings per segment, the rest of that segment is Outskirts. It's relative, so it fits every map without an absolute number. There's no hand-placed boundary, so it follows the city as built: if level design adds buildings further out, the rings move out with them.
 - **A note on scale:** with 2 km rings, a level map only a few km across has just the core and one or two rings. That's fine for now; narrowing the rings later gives more wards if a level needs them.
 - **Segments:** each ring is split into eight 45° segments.
 - **Ward type:** taken from the tags on the buildings inside the ward (e.g. a purifier building → water treatment). Level design can override it.
@@ -74,6 +74,20 @@ Nobody writes a ward's mix by hand. It comes from three inputs:
 These rules are a data table. The generator is seeded by the ward code, so a ward always gets the same mix. It is an input the AI never sees as something to change: it only reads the speaker card it produces.
 
 **Leads name the ward.** A witness says where the mark went by ward. `{where}` is now the ward's display name ("Ward 2 Northeast, Lower Market"), or a shorter form when the witness is vague ("up the northeast side"). The checker still allows a place in a line only through `{where}`. A Track branch leads to a ward, which gives the hunt more precision than a level did.
+
+### 2.6 Ward types per level
+
+These are built from the GDD's factions and environment kits. The grid tool picks a type from building tags, and level design can override any single ward.
+
+| Level | Ward types |
+|---|---|
+| Foundation | fight pits, chem labs, housing stack, water treatment, scrap market, mine works, shrine |
+| The Undertrack | transit platform, tunnel camp, sewer works, bunker, black market |
+| Freightline Docks | depot, crane yard, customs gate, warehouse row, mechanic bay, dam works, waterfront |
+| Halo Row | bazaar, canal market, nightlife strip, housing stack, clinic |
+| Glasswater Exchange | office towers, vaults, data centre, plaza |
+
+Each type maps to jobs and factions in the mix table (section 2.5). For example, fight pits and chem labs lean to the Ashgate Cartel, customs gate to the Freightline Union, and vaults to Meridian Holdings.
 
 ## 3. Three kinds of NPC
 
@@ -222,7 +236,7 @@ Lines are still generated while Ren is away (`VOICE.md`), in this order:
 | Key | What it controls | Start |
 |---|---|---|
 | `ward_ring_width_m` | Width of each ward ring; wider means fewer wards | 2000 |
-| `ward_outskirts_density` | Streamed buildings per ring segment below which it counts as Outskirts | set at greybox |
+| `ward_outskirts_frac` | A ring segment is Outskirts below this share of the level's median streamed buildings per segment | 0.25 |
 | `populated_wards_per_level` | Wards with residents and stories; the rest are crowd only | 4–8 |
 | `crowd_density` | Extras per ward, scaled by each ward's `crowd_scale` | by tier |
 | `residents_per_ward` | Real people tracked per ward | 15–25 |
@@ -262,11 +276,14 @@ Lines are still generated while Ren is away (`VOICE.md`), in this order:
 3. **The character mix** is generated (section 2.5).
 4. **Showing a promotion:** as in section 4.5. Before promotion a scan shows a generic type ("dock hand, no record"), and that's also what any crowd member shows, in any ward. After promotion it shows their name, job, ward and one line they remember of Ren. Promoted people go in a **Known faces** list in the visor. There's no pop-up and no reward.
 6. **Ring width:** 2 km for now (`ward_ring_width_m`). Raise it to cut the number of wards.
-7. **Outskirts cut-off:** set by the density of streamed buildings, not drawn by hand (section 2.2).
+7. **Outskirts cut-off:** set by the density of streamed buildings, not drawn by hand. It's relative to each level: below 25% of the level's median per segment (section 2.2).
+8. **Centre point:** the geometric centre of each level map's bounds.
+9. **Ward types:** the lists in section 2.6. Level design can override any single ward.
+10. **NPC voice model per tier:** Qwen3-4B Q4 on mid and high tiers. On the low tier, Qwen3-1.7B Q8 writes only the narrow story slots, or templates are used. 1.7B Q4 is dropped. Re-measure with the game running.
 5. **Crowd barks** per character type are generated once, then approved.
 
 ## 13. Still open
 
-- The ward type list for each level.
-- The value of `ward_outskirts_density` (buildings per segment), to be set once a greybox level streams.
-- Where each level map's centre point sits.
+Nothing in the ward plan is open. The only remaining step is to measure:
+- frame time and model time per tier, with the game running, to set the tier defaults;
+- `ward_outskirts_frac` and `ward_ring_width_m`, checked once a greybox level streams.

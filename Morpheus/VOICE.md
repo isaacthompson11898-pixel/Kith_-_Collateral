@@ -570,3 +570,13 @@ What the results show:
 - **Stance check:** the new check (`wrong_stance`) caught 4–5 lines per run that the other checks passed, for example a "begs" mark who doesn't plead.
 - **Fallback rate:** it reads a little higher than in section 16. The easy slots are now authored, so the rate is measured only over the harder ones that remain.
 - **Pass and fallback rates are not quality scores.** For example, the 1.7B's lines can get past every check and still be flat. The next real gauge is a human S/W/X label set.
+
+## 18. Model per tier (decided, 21 Dec 2026)
+
+| Tier | Model |
+|---|---|
+| Mid and high | Qwen3-4B Q4_K_M, for all generated slots |
+| Low | Qwen3-1.7B Q8_0 for the narrow story slots only (witness, refusal, trade, cornered, bargain, kin), behind approval; templates for the rest |
+| Minimum | Templates only |
+
+Qwen3-1.7B Q4_K_M is dropped. All figures were measured without the game running, so re-measure with UE loaded before fixing the thresholds.
