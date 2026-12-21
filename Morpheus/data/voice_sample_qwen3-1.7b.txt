@@ -1,0 +1,222 @@
+
+Sev Sallow (grower, Foundation) - holds a grudge against Ren Vale
+  idle            ok              I swear, if I ever see that bastard again, I'll tear his throat out.
+  idle            ok              That Bex Ostik sure knows how to pick his targets.
+  idle            ok              I hope Wren Wickford is still around to keep an eye on me.
+  idle            ok              I'll make sure Pell Ostett's hoarding gets him a real death.
+  spots_ren       too_long        I see you. You're not the first to walk these streets with a knife in hand.
+  spots_ren       too_long        You don't look like the kind of person who'd want to hunt me.
+  spots_ren       too_long        I've heard stories about you. You're not the only one with a target on your back.
+  spots_ren       too_long        If you're here for Wren, you'll have to be careful. She's not the kind of friend who plays games.
+  recognises_ren  ok              Ren Vale? You're walking towards me...
+  recognises_ren  ok              I heard he killed Ulla Veyden.
+  recognises_ren  ok              He let Hale Morik go for a bribe.
+  recognises_ren  ok              I'm not sure if he's still alive.
+  flees           ok              I'm not going anywhere near that hunter's hideout.
+  flees           ok              I'll make sure he knows who I am.
+  flees           ok              He's chasing me, and I'm not slowing down.
+  flees           ok              I'll kill him if he comes near me.
+  cornered        ok              I've got a contract on you, Sev. You hear me?
+  cornered        ok              You think you can get away with what you did to Ulla?
+  cornered        ok              I let Hale go for a bribe. You're the one who got him.
+  cornered        ok              Wren's your friend, but you don't care.
+  bargaining      ok              I'll give you {bribe} if you let me go.
+  bargaining      ok              You got my sister killed, Ren. You got my friend killed.
+  bargaining      ok              You don't get to take my sister. You don't get to take my friend.
+  bargaining      ok              I'll kill you if you don't let me go.
+
+Yara Corden (labourer, The Undertrack) - has sworn to make Ren Vale pay
+  idle            ok              I heard he brought in Hale alive. He’s got a sharp eye.
+  idle            wrong_script    Rhea’s still alive, but she’s got a疤. He’s got a knack for that.
+  idle            ok              Nadia took someone close to me. I don’t know who.
+  idle            ok              Dara’s safe, but I’m not sure where she is now.
+  spots_ren       ok              Bex's got a new badge, but I don't know who that is.
+  spots_ren       ok              Dara's not here, but I'll bet she's watching.
+  spots_ren       ok              The Ledger's got a new sign, but I don't care.
+  spots_ren       ok              I'll take a shot at that shadow.
+  recognises_ren  too_long        Ren Vale's eyes are sharp, like a blade. I've heard he's got a new target.
+  recognises_ren  too_long        He's got the look of a man who's seen too much. I've seen him kill people.
+  recognises_ren  too_long        He's not here for the money. He's here to make sure the Foundation pays up.
+  recognises_ren  ok              I've heard he's brought in Hale Pryden alive. He's got a vendetta.
+  ambush          ok              I heard he brought in Hale Pryden alive.
+  ambush          ok              He killed Eno Rookton.
+  ambush          ok              I saw Rhea Sallden alive.
+  ambush          ok              Nadia Rookden took someone close to me.
+
+Wren Wickford (labourer, Foundation) - respects Ren Vale
+  idle            too_long        I heard Ren killed Marek. He let Hale go for a bribe. Zed got off for a toss. Eno’s hoarding’s bad. Yara’s my friend. Sev’s my friend. The Ledger’s got a new boss.
+  idle            too_long        I saw Sev around Foundation. He’s got a new job. The Undertrack’s got a new plan. The Freightline’s got a new threat. Yara’s still my friend. Sev’s still my friend.
+  idle            too_long        I heard Eno’s hoarding. The Ledger’s got a new boss. The Undertrack’s got a new plan. The Freightline’s got a new threat. Yara’s still my friend. Sev’s still my friend.
+  idle            too_long        I saw Sev around Foundation. He’s got a new job. The Undertrack’s got a new plan. The Freightline’s got a new threat. Yara’s still my friend. Sev’s still my friend.
+  spots_ren       too_long        Yara's got a new client, I hear. Sev's got a new job. You sure you don't want a piece of that?
+  spots_ren       too_long        I'm not sure I'd trust a hunter who's got a new client. You ever seen the Ledger? It's a mess, but it's where the money goes.
+  spots_ren       too_long        If you're looking for a place to hide, the Undertrack might be your best bet. But be careful, Wren. The Enforcers don't take kindly to debt.
+  spots_ren       too_long        You don't know me, but I know the rules. Don't expect a hero, just a deal.
+  recognises_ren  too_long        Ren's got a new badge, and he's got a new crew. I heard he's got the Enforcers on his side now.
+  recognises_ren  too_long        He let Hale go for a bribe, and he let Zed go for a bribe. That's the kind of man he is.
+  recognises_ren  ok              I don't know why he's still walking, but he's got a purpose.
+  recognises_ren  ok              He killed Marek Corow, and that's why he's still out there.
+  witness         contradiction   I've seen him near the Freightline Docks. He's got a smirk like a knife.
+  witness         ok              He's probably sniffing around the Ledger. I've heard he's got a soft spot for the quiet hand.
+  witness         contradiction   I don't know where he is, but I've seen him in the Undertrack. He's got a habit of disappearing into the shadows.
+  witness         too_long        If he's around the Foundation, he's probably looking for something to steal. I've seen him take a lot of shit from the Enforcers.
+
+Yara Oster (chemist, Foundation) - is afraid of Ren Vale
+  idle            ok              I heard Ren Vale killed Ulla Veyden. It's worse than the Freightline Docks.
+  idle            ok              Sev Sallow robbed me. I'm not sure if it's the same guy.
+  idle            ok              Wren Wickford is my friend, but I don't know where she is now.
+  idle            too_long        Ilse Torton was let go for a bribe. I don't know if that's the same as the one he killed.
+  spots_ren       too_long        I didn't expect to see you here, Wren. You sure you're not one of them?
+  spots_ren       too_long        You look like you've been through a lot. Want a cup of coffee?
+  spots_ren       too_long        I heard you're trying to get out of the city. Any chance you could help me find a way out?
+  spots_ren       too_long        You don't look like the type to be chasing people. But if you're looking for something, I can help.
+  recognises_ren  too_long        Ren Vale's got a new target. I hear he's got a knife in his pocket.
+  recognises_ren  ok              He left Ilse Torton for a bribe. I heard he killed her.
+  recognises_ren  ok              I seen him kill Ulla Veyden. He was a good shot.
+  recognises_ren  ok              Corvin Ash took someone close to me. I heard he's got a new crew.
+  witness         ok              I didn't see him, but I heard he's on the move.
+  witness         ok              Maybe he's trying to get out of Mirethe.
+  witness         ok              I don't know where he is, but I'm watching.
+  witness         ok              If he's around, I'll be the first to find him.
+
+Eno Eskley (labourer, Foundation) - holds a grudge against Ren Vale
+  idle            ok              I swear, if I ever see Sev Sallow again, I'll gut him alive.
+  idle            ok              Yara's got a new tattoo, and she's got a heart of gold.
+  idle            ok              Corvin's got a new suit, and he's got a soul to match it.
+  idle            ok              The Ledger's got a new rule, and it's not pretty.
+  spots_ren       ok              Yara's got a new client, I swear.
+  spots_ren       ok              Rhea's got a new client, I swear.
+  spots_ren       ok              The Ledger's got a new client, I swear.
+  spots_ren       ok              The Enforcers' got a new client, I swear.
+  recognises_ren  too_long        Ren Vale's got a grin, like he's got a whole bunch of reasons to be here.
+  recognises_ren  too_long        He's got the same look as the one he gave me when he took Ulla.
+  recognises_ren  ok              I heard he killed Piet. I don't know if it's true.
+  recognises_ren  too_long        He's got the same look as the one he gave me when he took Corvin.
+  witness         contradiction   I've seen him near the Freightline Docks. Don't forget that.
+  witness         contradiction   He was in the Undertrack last night. You should have checked the Ledger.
+  witness         ok              I heard he's got a new badge. You'd think he'd remember the old ones.
+  witness         ok              He's got a reputation for disappearing. You'd think he'd stay put.
+
+Rhea Morne (labourer, Foundation) - respects Ren Vale
+  idle            ok              I heard he let Hale Morik go for a bribe.
+  idle            ok              Yara Oster’s got a new job now.
+  idle            ok              Sev Sallow’s probably lurking in the Undertrack.
+  idle            ok              I’ll never get another meal without a bribe.
+  spots_ren       too_long        Yara says she's watching. Hale's got a new badge. The Ledger's got a new price. I'll see you at the Quiet Hand.
+  spots_ren       empty            
+  spots_ren       too_long        Yara says she's watching. Hale's got a new badge. The Ledger's got a new price. I'll see you at the Quiet Hand.
+  spots_ren       empty            
+  recognises_ren  ok              Ren Vale's got a new badge, I swear.
+  recognises_ren  ok              He took Hale Morik alive. I heard it.
+  recognises_ren  ok              Ilse Torton's gone. He's got a new client.
+  recognises_ren  ok              The Enforcers sent him a message.
+  witness         contradiction   I don't know where he'd be, but I'll check the Undertrack.
+  witness         ok              Maybe he's looking for something else.
+  witness         contradiction   I saw a shadow moving near the Freightline Docks.
+  witness         ok              If he's around, he'll be looking for a payday.
+
+Mara Ivelholm (grower, Foundation) - has never heard of Ren Vale
+  idle            too_long        I swear, if I ever see Sev Sallow again, I'll make him pay for the dirt under his nails.
+  idle            too_long        Marek Corow took something from me—maybe the last of my crops. I don't know where he's headed.
+  idle            too_long        I heard Vos Lomby's men took someone close to me. I don't know who, but I'm not letting them get me.
+  idle            unknown_name    Rhea Morby and Wren Pryric—they're the only friends I've got left. I hope they stay that way.
+  spots_ren       too_long        Rhea's got a new badge, but she's still the same. Wren's got a new job, but she's still the same. You don't know me, but I know you. The Ledger's got a new boss, but it's still the same.
+  spots_ren       too_long        I don't owe anyone. But I owe the Ledger. The Enforcers? They're just another name on a list. You don't know me, but I know you.
+  spots_ren       too_long        I don't want to hurt you. But I can't let you walk away. The Undertrack's got a new leader, but it's still the same. You don't know me, but I know you.
+  spots_ren       too_long        I don't care what you think. I'm Mara Ivelholm. And I'm not going anywhere.
+  witness         ok              I didn't see him, but I heard he's around Foundation.
+  witness         ok              You think he's around Foundation? I've been out there all day.
+  witness         contradiction   He's probably sniffing the docks. I'll keep an eye on the Freightline Docks.
+  witness         ok              If he's around, he'll be looking for something worth stealing.
+
+Nell Ostne (grower, Freightline Docks) - respects Ren Vale
+  idle            ok              I heard they took Rhea alive. She was tough.
+  idle            ok              Bex took someone close to me. I don’t know who.
+  idle            ok              Wren’s still working with me. She’s reliable.
+  idle            ok              The Enforcers got Quin. He’s not moving soon.
+  spots_ren       ok              I see you. You're not the first to walk this way.
+  spots_ren       ok              You don't look like much, but I'll keep an eye on you.
+  spots_ren       ok              If you're here for Wren, you'll have to be careful.
+  spots_ren       ok              I don't know you, but I'll keep an eye on you too.
+  recognises_ren  too_long        Ren Vale's eyes are sharp, like a blade. I've heard he brought in Quin Veyik and Rhea Sallden alive. The Undertrack's got a new target. Bex Ostik took someone close to me—probably the Ledger.
+  recognises_ren  too_long        He's not the same as the others. Ren Vale doesn't play games. He's got a reputation for taking what's worth taking. I've seen the scars on his back. The Foundation's got a new plan.
+  recognises_ren  too_long        He walks with purpose. The Enforcers don't want him. The Freightline Union doesn't want him. And the Quiet Hand? They don't want him around. He's a ghost in the system.
+  recognises_ren  too_long        I don't know why he's here, but I know he's not playing. The Ledger's got a new target. And the Undertrack's got a new plan. Ren Vale's not just a hunter—he's a predator.
+  witness         ok              I didn't see him, but I heard he's been around the docks lately.
+  witness         ok              Maybe he's looking for something he shouldn't be touching.
+  witness         ok              I don't know where he is, but I'll keep an eye out.
+  witness         contradiction   If he's in the Undertrack, I'll find him before he finds me.
+
+Nadia Gorer (chemist, Freightline Docks) - respects Ren Vale
+  idle            ok              I heard Ren brought in Gil alive. He’s got a new badge.
+  idle            ok              Mara’s got a new dress. She’s got a new smile.
+  idle            ok              The Undertrack’s got a new boss. I’ve seen him in the Glasswater Exchange.
+  idle            ok              I’ll get you a coffee. You’re worth it.
+  spots_ren       [bad reply] {"lines": ["Mara's got a new badge, but she's still the same. Gil's always been my dad, even if he's got a new job. The 
+  recognises_ren  ok              Ren Vale's eyes cut through the haze. He's got the same smirk as always.
+  recognises_ren  ok              He's got the same smirk, but this time it's loaded with something else.
+  recognises_ren  ok              I've seen him walk these docks before. He's not just here for the job.
+  recognises_ren  too_long        He's not here for the job. He's here to see how much we'll pay for his silence.
+  witness         ok              I've seen him around the docks. He's got that look—sharp, calculating. I'll find him before he finds me.
+  witness         too_long        I don't know where he is, but I know he's not in the Ledger. He's got a plan, and he's not going to let anyone stop him.
+  witness         contradiction   He's got a reputation. If he's in the Undertrack, he's got a reason. I'll track him down, no matter where he goes.
+  witness         ok              I'll watch him. If he's near the Freightline Union, I'll be there. He's not just a man—he's a threat.
+
+Oro Torholm (labourer, Foundation) - is afraid of Ren Vale
+  idle            ok              I heard Ren Vale killed Marek Corow. He was a bastard.
+  idle            ok              Lio Pryvale’s got a new job, I heard. The Enforcers said so.
+  idle            ok              The Freightline Union’s got a new leader. I don’t know who it is.
+  idle            ok              I saw Sev Sallow around Foundation. He’s got a new target.
+  spots_ren       ok              I see you. You're not the first to walk this way.
+  spots_ren       ok              Lio's got a new client. You'll know soon enough.
+  spots_ren       ok              The Ledger's got a name for you. You'll be marked.
+  spots_ren       ok              You don't belong here, but you're not unwanted.
+  recognises_ren  too_long        Ren Vale's eyes are sharp, like a blade. I've seen him kill more than I've lived.
+  recognises_ren  ok              He's got a smile that's a knife, and he's not even looking at me.
+  recognises_ren  ok              I heard he took someone close to me. I don't know who.
+  recognises_ren  ok              If he's here, he's looking for something. And I'm not sure what it is.
+  witness         contradiction   I've been watching the docks, Ren. Seen a shadow move near the Freightline Docks.
+  witness         ok              You think you saw Sev Sallow? I've been chasing shadows myself.
+  witness         ok              I don't know where he is, but I'm not chasing him.
+  witness         ok              If you're looking for him, you'll have to look in the wrong place.
+
+Emre Eskric (medic, Freightline Docks) - has heard of Ren Vale but has no strong feeling
+  idle            ok              I heard he brought in Rhea alive. She's a mess.
+  idle            ok              Kesh and Oro took what they wanted. No trace left.
+  idle            ok              Lio's got a soft spot for me. Maybe.
+  idle            ok              Hale's got a heart. I'll see him again.
+  spots_ren       too_long        Hale's got a new client, I hear. Lio's got a new case. You're not gonna get far in Mirethe without a good ally.
+  spots_ren       too_long        The Ledger's got a shipment in the Undertrack. You'll need a hand if you're gonna make it through the day.
+  spots_ren       too_long        I've seen a few faces like yours. Don't expect a smile, but you'll get by if you're smart enough.
+  spots_ren       too_long        The Enforcers don't take kindly to trespassers. You'll need to be careful where you step.
+  recognises_ren  ok              He's walking toward me. I should've known he'd come back.
+  recognises_ren  ok              What's he doing here? I thought he was dead.
+  recognises_ren  ok              He's got a look in his eye. I remember that look.
+  recognises_ren  ok              I should've taken him out. He's got too much to offer.
+  witness         ok              I don't know where he'd be, but I'll check the docks.
+  witness         contradiction   Maybe he's hiding in the Undertrack.
+  witness         ok              I've seen a few guys like him there.
+  witness         ok              If he's around, he'll be looking for something.
+
+Lusa Ashik (medic, Freightline Docks) - has never heard of Ren Vale
+  idle            ok              I should've been there when the shipment went rogue.
+  idle            ok              The ledger says I owe them a fortune, but I'm still alive.
+  idle            ok              The Quiet Hand's got a new target, I swear.
+  idle            ok              I need a place to rest before the next shift.
+  spots_ren       ok              Odile's voice is louder than the wind.
+  spots_ren       ok              Marek's smile is a knife in the dark.
+  spots_ren       ok              The Ledger's eyes are always on the edge of the street.
+  spots_ren       ok              The Quiet Hand never sleeps.
+  witness         ok              I don’t know where he’d be. The docks are quiet tonight. You sure you saw him?
+  witness         ok              Maybe he’s chasing some debt. Or maybe he’s just lost. I’d know if he’d been seen.
+  witness         contradiction   I’ve seen a few people vanish in the Undertrack. But I don’t see Lio here. You sure?
+  witness         ok              If he’s gone, he’ll be somewhere dark. Maybe the Ledger? Or the Quiet Hand?
+
+48 requests, 188 lines, 125 passed (66%), 1 unparseable replies, 0 unknown keys
+slots: 35 full, 3 short of variants, 10 fall back to the template
+  rejected contradiction   12
+  rejected empty           2
+  rejected too_long        47
+  rejected unknown_name    1
+  rejected wrong_script    1
+speed: 19.0 output tokens/s, 4.49 s per request, 1.64 tokens per spoken word

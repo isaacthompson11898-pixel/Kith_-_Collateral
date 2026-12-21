@@ -181,8 +181,7 @@ std::vector<Lead> Simulation::Leads(BountyId id) const {
             l.witness = p.id;
             l.ageShifts = world_.shift - r.shift;
             l.fidelity = belief.fidelity;
-            // A distorted sighting points at a neighbouring level instead.
-            l.where = belief.distorted ? District((int(r.where) + 1 + (rid + p.id) % (kDistricts - 1)) % kDistricts) : r.where;
+            l.where = detail::BelievedWhere(r, rid, p.id, belief.distorted);
             l.wrong = l.where != world_.personas[b.mark].district;
             out.push_back(l);
         }

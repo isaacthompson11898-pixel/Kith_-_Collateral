@@ -3,7 +3,7 @@
 A headless, deterministic simulation of Mirethe's vertical city: people, an economy, factions, relationships and rumours that change without the player. A quest generator turns what happens into **validated bounty contracts** for Ren's board. A narrative director picks which ones surface.
 
 The design, the milestone plan and the open decisions are in [`PLAN.md`](PLAN.md).
-NPC dialogue (barks and set conversations written by a swappable local model while the character is away from Ren) is designed in [`VOICE.md`](VOICE.md).
+NPC dialogue (barks and set conversations written by a swappable local model while the character is away from Ren) is designed in [`VOICE.md`](VOICE.md). `morpheus_voice` and `tools/voice_run.py` test real model lines as text; the commands are in VOICE.md section 14.
 
 ## Build and run (no Unreal needed)
 

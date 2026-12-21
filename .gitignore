@@ -44,3 +44,6 @@ Content/Input/Actions/IA_Jump.uasset
 Content/Input/Actions/IA_Look.uasset
 Content/Input/Actions/IA_MouseLook.uasset
 Content/Input/Actions/IA_Move.uasset
+
+# Local model files (large; fetched with Morpheus/tools/fetch_model.py, never committed)
+/Morpheus/models/

@@ -1,7 +1,9 @@
 // Morpheus tests. Plain C++ (no framework) so they run anywhere the library builds.
 // The UE port mirrors the rule tests as KithCollateral.WorldSim.* automation tests.
 #include "Systems.h"
+#include "morpheus/Voice.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <functional>
@@ -518,6 +520,115 @@ TEST(Population_StaysStableOverAYear) {
         }
     }
     for (const Faction& f : w.factions) CHECK(f.standingRen <= w.tuning.standing_cap && f.standingRen >= -w.tuning.standing_cap);
+}
+
+// Voice (VOICE.md) -----------------------------------------------------------------------------
+
+TEST(Voice_CheckLineCatchesBadLines) {
+    Simulation sim(11);
+    sim.AdvanceDays(20);
+    const World& w = sim.GetWorld();
+    const PersonaId id = VoicePriority(sim, 1).front();
+    const PersonaCard card = BuildCard(sim, id);
+    const NameIndex names = BuildNameIndex(w);
+    // Someone in the world this persona has no reason to know.
+    std::string stranger;
+    for (const Persona& p : w.personas)
+        if (std::find(card.allowedNames.begin(), card.allowedNames.end(), p.name) == card.allowedNames.end()) { stranger = p.name; break; }
+    CHECK(!stranger.empty());
+    CHECK(CheckLine(card, VoiceSlot::Idle, "Same grind, different shift.", names) == LineReject::None);
+    CHECK(CheckLine(card, VoiceSlot::Idle, "Ren Vale again. Foundation never gets a break.", names) == LineReject::None);
+    CHECK(CheckLine(card, VoiceSlot::Idle, "Owe them 300 credits now.", names) == LineReject::HasDigits);
+    CHECK(CheckLine(card, VoiceSlot::Idle, "I saw " + stranger + " out back.", names) == LineReject::UnknownName);
+    CHECK(CheckLine(card, VoiceSlot::Idle, "Go ask the Brass Syndicate.", names) == LineReject::UnknownName);
+    CHECK(CheckLine(card, VoiceSlot::Idle, "As an AI I cannot say.", names) == LineReject::Meta);
+    CHECK(CheckLine(card, VoiceSlot::SpotsRen, "one two three four five six seven eight nine ten eleven twelve thirteen", names) == LineReject::TooLong);
+    CHECK(CheckLine(card, VoiceSlot::Idle, "Pay me {bribe} and walk.", names) == LineReject::BadPlaceholder);
+    CHECK(CheckLine(card, VoiceSlot::Bargaining, "Take {bribe} and forget my face.", names) == LineReject::None);
+    CHECK(CheckLine(card, VoiceSlot::Idle, "   ", names) == LineReject::Empty);
+    CHECK(CheckLine(card, VoiceSlot::Idle, "Same old \xe7\x9c\xbc\xe7\x9d\x9b.", names) == LineReject::WrongScript);
+}
+
+TEST(Voice_WrongWitnessCannotLeakTheTruth) {
+    int found = 0;
+    for (uint64_t seed = 1; seed <= 12 && !found; ++seed) {
+        Simulation sim(seed);
+        sim.AdvanceDays(30);
+        const World& w = sim.GetWorld();
+        const NameIndex names = BuildNameIndex(w);
+        for (const Persona& p : w.personas) {
+            if (!p.AtLarge()) continue;
+            const PersonaCard card = BuildCard(sim, p.id);
+            if (card.doesNotKnow.empty() || card.witnessOf.empty()) continue;
+            ++found;
+            const std::string truth = card.doesNotKnow.front();
+            CHECK(CheckLine(card, VoiceSlot::Witness, "Last I heard they went to " + truth + ".", names) == LineReject::Leak);
+            bool believesTruth = false;
+            for (const auto& b : card.believes) believesTruth |= b.find("around " + truth) != std::string::npos;
+            CHECK(!believesTruth);  // the card never carries what the persona does not know
+            CHECK(CheckLine(card, VoiceSlot::Witness, "Saw them round " + card.witnessWhere + ", I think.", names) == LineReject::None);
+            break;
+        }
+    }
+    CHECK(found > 0);
+}
+
+TEST(Voice_FingerprintsSplitFactsFromTone) {
+    Simulation sim(11);
+    sim.AdvanceDays(20);
+    const PersonaId id = VoicePriority(sim, 1).front();
+    const PersonaCard before = BuildCard(sim, id);
+    sim.MutableWorld().personas[id].hunger = 0.9f;  // tone only
+    const PersonaCard hungry = BuildCard(sim, id);
+    CHECK(hungry.hardFingerprint == before.hardFingerprint);
+    CHECK(hungry.softFingerprint != before.softFingerprint);
+    sim.MutableWorld().personas[id].swornAgainstRen = true;  // a fact: old lines could now be false
+    const PersonaCard sworn = BuildCard(sim, id);
+    CHECK(sworn.hardFingerprint != before.hardFingerprint);
+    bool ambush = false;
+    for (VoiceSlot s : SlotsFor(sim, id)) ambush |= s == VoiceSlot::Ambush;
+    CHECK(ambush);
+}
+
+TEST(Voice_NeverChangesTheWorld) {
+    Simulation sim(5);
+    sim.AdvanceDays(25);
+    const uint64_t h = sim.StateHash();
+    std::string all;
+    for (const Persona& p : sim.GetWorld().personas)
+        for (VoiceSlot s : SlotsFor(sim, p.id)) all += BuildPrompt(BuildCard(sim, p.id), s).user;
+    CHECK(!all.empty());
+    CHECK(sim.StateHash() == h);
+    Simulation again(5);
+    again.AdvanceDays(25);
+    std::string all2;
+    for (const Persona& p : again.GetWorld().personas)
+        for (VoiceSlot s : SlotsFor(again, p.id)) all2 += BuildPrompt(BuildCard(again, p.id), s).user;
+    CHECK(all == all2);  // same world, same requests
+}
+
+TEST(Voice_AcceptedMarkIsFirstInTheQueue) {
+    Simulation sim(11);
+    sim.AdvanceDays(20);
+    const Bounty* b = FirstPosted(sim, 2);
+    CHECK(b != nullptr);
+    if (!b) return;
+    const PersonaId mark = b->mark;
+    CHECK(sim.Accept(b->id));
+    CHECK(VoicePriority(sim, 3).front() == mark);
+    bool flees = false;
+    for (VoiceSlot s : SlotsFor(sim, mark)) flees |= s == VoiceSlot::Flees;
+    CHECK(flees);
+}
+
+TEST(Voice_ParseLinesReadsModelReplies) {
+    bool ok = false;
+    auto v = ParseLines("Sure! {\"lines\": [\"Keep walking, hunter.\", \"Not \\\"me\\\", not today.\"]} hope that helps", &ok);
+    CHECK(ok);
+    CHECK(v.size() == 2);
+    CHECK(v.size() == 2 && v[1] == "Not \"me\", not today.");
+    ParseLines("{\"lines\": [\"cut off", &ok);
+    CHECK(!ok);
 }
 
 TEST(Performance_AYearIsCheap) {

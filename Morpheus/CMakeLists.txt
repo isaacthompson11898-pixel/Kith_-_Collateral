@@ -16,11 +16,14 @@ endif()
 
 add_library(morpheus STATIC
   src/Common.cpp src/Genesis.cpp src/Economy.cpp src/Society.cpp
-  src/Factions.cpp src/Bounties.cpp src/Simulation.cpp)
+  src/Factions.cpp src/Bounties.cpp src/Simulation.cpp src/Voice.cpp)
 target_include_directories(morpheus PUBLIC include)
 
 add_executable(morpheus_cli tools/morpheus_cli.cpp)
 target_link_libraries(morpheus_cli morpheus)
+
+add_executable(morpheus_voice tools/morpheus_voice.cpp)
+target_link_libraries(morpheus_voice morpheus)
 
 add_executable(morpheus_tests tests/morpheus_tests.cpp)
 target_link_libraries(morpheus_tests morpheus)

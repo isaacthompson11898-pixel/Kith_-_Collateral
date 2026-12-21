@@ -34,6 +34,8 @@ void RemoveFromPlay(World& w, PersonaId id, LifeState state);
 /** Close ties of the persona take a grudge against whoever took them (kRen or a rival hunter). */
 std::vector<EventId> SpreadGrudge(World& w, PersonaId victim, int32_t culprit, float weight, EventId cause);
 District Adjacent(World& w, District d);
+/** Where a persona thinks a sighting put its subject: a distorted belief points at another level. */
+District BelievedWhere(const Rumour& r, RumourId id, PersonaId believer, bool distorted);
 const std::string& NameOf(const World& w, PersonaId id);
 std::string FactionName(const World& w, FactionId id);
 std::string Narrate(const World& w, const WorldEvent& e);

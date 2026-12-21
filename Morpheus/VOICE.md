@@ -1,6 +1,6 @@
 # Morpheus Voice: NPC dialogue through a swappable model
 
-Status: design, not built. This covers what the simulation must hand the model, what the model writes, and how the model can be swapped for a bigger one when hardware allows, with no code change.
+Status: design. The persona card, bark slots, prompts, line checks and a text test harness are built (section 14); the planner, cache and Unreal backend are not. This covers what the simulation must hand the model, what the model writes, and how the model can be swapped for a bigger one when hardware allows, with no code change.
 
 ## 1. The one rule
 
@@ -275,7 +275,7 @@ The L0 rule says Isaac approves every line of dialogue. Runtime generation can't
 | **B. Bounded runtime** | Isaac approves the slot specs, style guide and templates. The validator enforces them. Cached lines are sampled for review in dev builds. | No; it needs an L0 change |
 | **C. Mixed** | Barks are generated at runtime (low risk, short). Sequences come from the approved author-time pool. | Needs an L0 change for barks only |
 
-Recommendation: build so all three work, since the code is the same. Start with **A**. It needs no shipped model, so hardware isn't a blocker for launch. Then decide on B or C once a model is measured.
+**Decided: B first, then A where time allows.** The code is the same for both. Under B the game ships a model and the checks in section 7 stand between it and the player; under A the same pipeline fills the approved template pool at dev time.
 
 ## 10. Accepting a new model (the gate)
 
@@ -325,8 +325,45 @@ Tests to add with the build:
 
 | # | Decision | Options |
 |---|---|---|
-| V1 | Approval mode (refines D2) | A author-time / B bounded runtime / C mixed |
+| V1 | Approval mode (refines D2) | **Decided: B (bounded runtime), then A (author-time pool) where time allows.** Needs the L0 line "Isaac approves every line of dialogue" reworded to cover approved slot specs, style guide and templates; L0 is Isaac's file. |
 | V2 | Model in a child process with a new plugin (Tier 3) | yes / no |
 | V3 | Is a template-only game acceptable at minimum spec? | yes (recommended) / no |
 | V4 | Ever allow a network model? | never / opt-in |
 | V5 | First model family to evaluate | must pass the licence check first |
+
+## 14. First text test: Qwen3-1.7B (2026-12-21)
+
+Model: Qwen3-1.7B, official GGUF, Q8_0 (1.8 GB, Apache-2.0), on llama.cpp. Hardware: a 4-core cloud CPU, no GPU, so treat the speed as the floor. World: seed 11, 60 days, Ren closing a contract every two days; the 12 personas with the highest priority; 48 bark slots.
+
+| Run | What changed | Lines passed | Slots filled (≥ 2 good lines) | Fall back to template |
+|---|---|---|---|---|
+| 1 | 2 lines a slot, every fact on the card | 50 % | not measured | not measured |
+| 2 | only the facts each slot needs; a hunter Ren isn't recognised as never hears Ren's name | 56 % | not measured | not measured |
+| 3 | ask for 4, keep the ones that pass; reject other scripts and witness contradictions | 66 % | 35 of 48 (73 %) | 10 of 48 (21 %) |
+
+Speed: about 19 output tokens a second here, 4.5 s a slot when asking for 4 lines, so about 18 s for a persona with 4 slots. It costs about 1.6 tokens per spoken word once the JSON wrapper is counted, against the 1.3 I'd assumed for plain text.
+
+What the checks caught: lines over the word limit (the most common), a witness naming a level other than the one they believe, a line drifting into Chinese characters, and invented names.
+
+Some problems pass the checks. They are the honest limits of a 1.7B model:
+- **Invented facts in allowed words.** For example, "The Freightline Union's got a new leader". A name check can't see these.
+- **Role slips.** A cornered mark said "You're gonna pay for what you did, Sev", using their own name as if they were the hunter.
+- **Sameness.** Many lines are built the same way ("X's got a new client, I swear").
+
+**Next steps for quality, in order:**
+1. A short style guide with 5–10 approved example barks per slot, put into the prompt. The model copies examples well.
+2. Facts phrased in the second person throughout the card.
+3. An "invented claim" check: a line asserting news about a faction or person that isn't on the card is rejected.
+4. A larger model on the GPU tier, compared on the same seed with the same harness.
+
+**How to run it:**
+
+```
+python3 Morpheus/tools/fetch_model.py
+llama-server -m Morpheus/models/Qwen3-1.7B-Q8_0.gguf -c 4096 --jinja --port 8080
+morpheus_voice --seed 11 --days 60 --count 12 --emit requests.jsonl
+python3 Morpheus/tools/voice_run.py requests.jsonl results.tsv
+morpheus_voice --seed 11 --days 60 --count 12 --check results.tsv
+```
+
+`llama-server` comes from llama.cpp, built from source or taken from its releases. The world is deterministic, so `--check` rebuilds the exact cards the requests were made from.

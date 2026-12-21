@@ -262,6 +262,11 @@ std::vector<PersonaId> Members(const World& w, FactionId f) {
 
 float& Relation(World& w, FactionId a, FactionId b) { return w.factions[a].relations[b]; }
 
+District BelievedWhere(const Rumour& r, RumourId id, PersonaId believer, bool distorted) {
+    // A distorted sighting points at another level instead.
+    return distorted ? District((int(r.where) + 1 + (id + believer) % (kDistricts - 1)) % kDistricts) : r.where;
+}
+
 District Adjacent(World& w, District d) {
     const int i = int(d);
     if (i == 0) return District(1);
