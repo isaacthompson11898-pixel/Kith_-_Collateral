@@ -131,6 +131,7 @@ void AKCCityStreamer::Tick(float DeltaTime)
 	bHasLastView = true;
 	UpdateAround(View, Speed, TilesPerFrame);
 	UpdateTrains(View, GetWorld()->GetTimeSeconds());
+	UpdateSkyTraffic(View, GetWorld()->GetTimeSeconds());
 	// Lamps change only as the player walks; a few times a second is plenty.
 	LampLightTimer -= DeltaTime;
 	if (LampLightTimer <= 0.f)
@@ -392,6 +393,160 @@ void AKCCityStreamer::BuildLaneGates(const FIntPoint& Tile, TMap<UStaticMesh*, U
 		}
 	}
 	PlaceParts(Gates, FVector::ZeroVector, LaneGatePiece, ByMesh, Into);
+}
+
+void AKCCityStreamer::SkyLaneCars(const FVector2D& View, float Radius, float Spacing, TConstArrayView<float> Heights, float LaneOffset,
+	float CarSpacing, float Speed, double Time, int32 MeshCount, TArray<FSkyCar>& Out)
+{
+	if (Spacing <= 0.f || CarSpacing <= 0.f || MeshCount <= 0)
+	{
+		return;
+	}
+	auto Hash01 = [](uint32 H) { return (H % 100003u) / 100003.f; };
+	for (int32 Axis = 0; Axis < 2; ++Axis)
+	{
+		const int32 Other = 1 - Axis;
+		const double Lo = View[Axis] - Radius, Hi = View[Axis] + Radius;
+		for (int32 K = FMath::CeilToInt((View[Other] - Radius) / Spacing); K * Spacing <= View[Other] + Radius; ++K)
+		{
+			for (int32 H = 0; H < Heights.Num(); ++H)
+			{
+				for (const int32 Dir : { 1, -1 })
+				{
+					// Right-hand traffic: right of +X is +Y, right of +Y is -X.
+					const float Side = Axis == 0 ? Dir : -Dir;
+					const uint32 Stream = HashCombine(HashCombine(GetTypeHash(K), GetTypeHash(H * 4 + Axis * 2 + (Dir > 0))), 0x5ca1ab1eu);
+					const double Start = Dir * Speed * Time + Hash01(Stream) * CarSpacing;
+					const float Yaw = Axis == 0 ? (Dir > 0 ? 0.f : 180.f) : (Dir > 0 ? 90.f : -90.f);
+					for (int64 N = FMath::CeilToInt64((Lo - Start) / CarSpacing); Start + N * CarSpacing <= Hi; ++N)
+					{
+						const uint32 Car = HashCombine(Stream, GetTypeHash(N));
+						if (Hash01(Car) < 0.15f)
+						{
+							continue;	// the odd gap
+						}
+						FVector P;
+						P[Axis] = Start + N * CarSpacing;
+						P[Other] = K * Spacing + Side * LaneOffset + (Hash01(Car * 7u) - 0.5f) * 400.f;
+						P.Z = Heights[H] + (Hash01(Car * 13u) - 0.5f) * 600.f;
+						Out.Add({ P, Yaw, int32(Car % uint32(MeshCount)) });
+					}
+				}
+			}
+		}
+	}
+}
+
+float AKCCityStreamer::PadCarHeight(double Time, float Phase, float Cycle, float Approach)
+{
+	constexpr float Move = 12.f, Park = 30.f;
+	const float T = float(FMath::Fmod(Time + Phase, double(FMath::Max(Cycle, 2.f * Move + Park))));
+	auto Ease = [](float A) { return 0.5f - 0.5f * FMath::Cos(A * UE_PI); };
+	if (T < Move)
+	{
+		return Approach * (1.f - Ease(T / Move));	// coming down
+	}
+	if (T < Move + Park)
+	{
+		return 0.f;
+	}
+	if (T < 2.f * Move + Park)
+	{
+		return Approach * Ease((T - Move - Park) / Move);	// climbing out
+	}
+	return -1.f;
+}
+
+void AKCCityStreamer::UpdateSkyTraffic(const FVector& View, double Time)
+{
+	if (SkyCars.IsEmpty())
+	{
+		return;
+	}
+	TArray<FSkyCar> Cars;
+	SkyLaneCars(FVector2D(View), SkyTrafficRadius, Zoning.MainStreetSpacing, SkySignHeights, SkywayLaneOffset, SkyCarSpacing, SkyCarSpeed, Time, SkyCars.Num(), Cars);
+	for (FSkyCar& Car : Cars)
+	{
+		Car.Location.Z += GroundZ;
+	}
+	// Not over the hand-built city, whose lanes aren't laid out for this.
+	Cars.RemoveAll([this](const FSkyCar& Car) { return IsExcluded(FBox2D(FVector2D(Car.Location) - FVector2D(500.f), FVector2D(Car.Location) + FVector2D(500.f))); });
+	// Pads near the player: a car coming in, parked or leaving, each pad on its own cycle.
+	for (const UHierarchicalInstancedStaticMeshComponent* Part : InUse)
+	{
+		if (!LandingPadPiece || !Part || Part->GetStaticMesh() != LandingPadPiece)
+		{
+			continue;
+		}
+		for (int32 i = 0; i < Part->GetInstanceCount(); ++i)
+		{
+			FTransform Xf;
+			Part->GetInstanceTransform(i, Xf, /*bWorldSpace=*/true);
+			const FVector Pad = Xf.GetLocation();
+			if (FVector::DistSquared2D(Pad, View) > FMath::Square(PadTrafficRadius))
+			{
+				continue;
+			}
+			const uint32 Seed = GetTypeHash(FIntVector(FMath::RoundToInt(Pad.X), FMath::RoundToInt(Pad.Y), FMath::RoundToInt(Pad.Z)));
+			const float Over = PadCarHeight(Time, (Seed % 1000u) / 1000.f * PadCycle, PadCycle, PadApproachHeight);
+			if (Over >= 0.f)
+			{
+				// On the deck (60 cm up), nose any of four ways.
+				Cars.Add({ Pad + FVector(0.f, 0.f, 60.f + Over), float((Seed / 1000u) % 4u) * 90.f, int32(Seed % uint32(SkyCars.Num())) });
+			}
+		}
+	}
+	// Into one instanced component per car mesh.
+	while (SkyCarParts.Num() < SkyCars.Num())
+	{
+		UInstancedStaticMeshComponent* Part = NewObject<UInstancedStaticMeshComponent>(this);
+		Part->SetupAttachment(GetRootComponent());
+		Part->SetMobility(EComponentMobility::Movable);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetStaticMesh(SkyCars[SkyCarParts.Num()].Mesh);
+		Part->RegisterComponent();
+		SkyCarParts.Add(Part);
+	}
+	TArray<TArray<FTransform>> PerMesh;
+	PerMesh.SetNum(SkyCars.Num());
+	for (const FSkyCar& Car : Cars)
+	{
+		const FKCCityAttachment& Spec = SkyCars[Car.Mesh];
+		if (!Spec.Mesh)
+		{
+			continue;
+		}
+		// Heading Yaw with the mesh's own nose direction taken off; the mesh's base centre sits on Location.
+		const FQuat Rot(FVector::UpVector, FMath::DegreesToRadians(Car.Yaw - Spec.Yaw));
+		const FBox Bounds = Spec.Mesh->GetBoundingBox();
+		PerMesh[Car.Mesh].Emplace(Rot, Car.Location - Rot.RotateVector(FVector(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z)));
+	}
+	for (int32 i = 0; i < SkyCarParts.Num(); ++i)
+	{
+		UInstancedStaticMeshComponent* Part = SkyCarParts[i];
+		if (PerMesh.IsValidIndex(i) && PerMesh[i].Num() == Part->GetInstanceCount())
+		{
+			Part->BatchUpdateInstancesTransforms(0, PerMesh[i], /*bWorldSpace=*/true, /*bMarkRenderStateDirty=*/true);
+		}
+		else
+		{
+			Part->ClearInstances();
+			if (PerMesh.IsValidIndex(i))
+			{
+				Part->AddInstances(PerMesh[i], /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+			}
+		}
+	}
+}
+
+int32 AKCCityStreamer::GetSkyCarCount() const
+{
+	int32 Count = 0;
+	for (const UInstancedStaticMeshComponent* Part : SkyCarParts)
+	{
+		Count += Part ? Part->GetInstanceCount() : 0;
+	}
+	return Count;
 }
 
 void AKCCityStreamer::UpdateLampLights(const FVector& View)

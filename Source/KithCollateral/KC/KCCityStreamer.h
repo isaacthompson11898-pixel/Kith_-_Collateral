@@ -622,6 +622,56 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Skyways", meta = (ClampMin = "0", ClampMax = "1"))
 	float PadShare = 0.15f;
 
+	/** Ambient air traffic (instanced, worked out from the clock like the trains): streams of cars down both skyway lanes of
+	 *  every main street at each SkySignHeights, and cars landing on, parking at and leaving the rooftop pads. Yaw is the
+	 *  mesh's nose direction (90 = nose along +Y). Empty = none. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic")
+	TArray<FKCCityAttachment> SkyCars;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic", meta = (Units = "cm"))
+	float SkyTrafficRadius = 150000.f;
+
+	/** Gap between cars in a lane. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic", meta = (Units = "cm", ClampMin = "1000"))
+	float SkyCarSpacing = 20000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic", meta = (Units = "cm/s"))
+	float SkyCarSpeed = 3000.f;
+
+	/** Pads within this reach have a car coming in, parked or leaving, each on its own cycle. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic", meta = (Units = "cm"))
+	float PadTrafficRadius = 100000.f;
+
+	/** One pad cycle: descend, park, climb out, then the pad stands empty for the rest. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic", meta = (Units = "s"))
+	float PadCycle = 70.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "City Streamer|Air Traffic", meta = (Units = "cm"))
+	float PadApproachHeight = 12000.f;
+
+	/** One car in the sky: where it is, which way its nose points, which of SkyCars it is. */
+	struct FSkyCar
+	{
+		FVector Location;
+		float Yaw;
+		int32 Mesh;
+	};
+
+	/** Lane cars within Radius of View at Time: right-hand streams, LaneOffset either side of each main street (Spacing
+	 *  apart) at each height, CarSpacing apart at Speed, with a little jitter and the odd gap. Pure so it can be tested. */
+	static void SkyLaneCars(const FVector2D& View, float Radius, float Spacing, TConstArrayView<float> Heights, float LaneOffset,
+		float CarSpacing, float Speed, double Time, int32 MeshCount, TArray<FSkyCar>& Out);
+
+	/** Height of a pad's car over the pad at Time (its cycle shifted by Phase seconds), or a negative value when the pad
+	 *  is empty: easing down over 12 s, parked 30 s, easing up 12 s. Pure so it can be tested. */
+	static float PadCarHeight(double Time, float Phase, float Cycle, float Approach);
+
+	/** Places the air traffic near View at Time. */
+	void UpdateSkyTraffic(const FVector& View, double Time);
+
+	/** Cars placed by the last UpdateSkyTraffic, for tests. */
+	int32 GetSkyCarCount() const;
+
 	/** Puts the lamp lights on the lamps nearest View (lamps within LampLightRadius, closest first). */
 	void UpdateLampLights(const FVector& View);
 
@@ -739,6 +789,9 @@ private:
 	TObjectPtr<UInstancedStaticMeshComponent> Trains;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USpotLightComponent>> LampLights;
+	/** One per SkyCars entry. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> SkyCarParts;
 	float LampLightTimer = 0.f;
 
 	TMap<FIntPoint, FTile> Tiles;

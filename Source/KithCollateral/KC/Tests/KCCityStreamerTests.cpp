@@ -1233,4 +1233,57 @@ bool FKCStreamerStorefrontsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreamerAirTrafficTest, "KithCollateral.Streamer.AirTraffic",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreamerAirTrafficTest::RunTest(const FString& Parameters)
+{
+	const float Spacing = 100000.f, Lane = 1500.f, CarGap = 20000.f, Speed = 3000.f;
+	const TArray<float> Heights = { 6000.f, 10000.f };
+	TArray<AKCCityStreamer::FSkyCar> Now, Later;
+	AKCCityStreamer::SkyLaneCars(FVector2D(30000.f, 20000.f), 150000.f, Spacing, Heights, Lane, CarGap, Speed, 100.0, 3, Now);
+	AKCCityStreamer::SkyLaneCars(FVector2D(30000.f, 20000.f), 150000.f, Spacing, Heights, Lane, CarGap, Speed, 101.0, 3, Later);
+	int32 OffLane = 0, WrongSide = 0, WrongHeight = 0;
+	for (const AKCCityStreamer::FSkyCar& Car : Now)
+	{
+		// Heading along X or Y; the lane is across the other axis, Lane (+/- 2 m jitter) from a street's centre line.
+		const bool bAlongX = FMath::IsNearlyEqual(FMath::Abs(FMath::Fmod(Car.Yaw, 180.f)), 0.f, 0.1f);
+		const double Across = bAlongX ? Car.Location.Y : Car.Location.X;
+		const double Off = Across - FMath::RoundToDouble(Across / Spacing) * Spacing;
+		OffLane += FMath::Abs(FMath::Abs(Off) - Lane) > 201.f;
+		// Right-hand: heading +X keeps to +Y; heading +Y keeps to -X.
+		const FVector2D Dir = FVector2D(FMath::Cos(FMath::DegreesToRadians(Car.Yaw)), FMath::Sin(FMath::DegreesToRadians(Car.Yaw)));
+		const double RightSide = bAlongX ? Dir.X : -Dir.Y;
+		WrongSide += Off * RightSide < 0.0;
+		WrongHeight += !Heights.ContainsByPredicate([&](float H) { return FMath::Abs(Car.Location.Z - H) <= 301.f; });
+	}
+	AddInfo(FString::Printf(TEXT("lane cars %d (off lane %d, wrong side %d, wrong height %d)"), Now.Num(), OffLane, WrongSide, WrongHeight));
+	TestTrue(TEXT("lots of lane traffic"), Now.Num() > 200);
+	TestEqual(TEXT("every car is in a lane"), OffLane, 0);
+	TestEqual(TEXT("right-hand traffic"), WrongSide, 0);
+	TestEqual(TEXT("every car at a lane height"), WrongHeight, 0);
+	// A second later each stream has moved Speed along its heading: some car of the same stream is exactly there.
+	int32 Moved = 0, Checked = 0;
+	for (int32 i = 0; i < Now.Num(); i += 17)
+	{
+		const AKCCityStreamer::FSkyCar& Car = Now[i];
+		const FVector Ahead = Car.Location + FVector(FMath::Cos(FMath::DegreesToRadians(Car.Yaw)), FMath::Sin(FMath::DegreesToRadians(Car.Yaw)), 0.f) * Speed;
+		if (FVector2D::Distance(FVector2D(Ahead), FVector2D(30000.f, 20000.f)) > 140000.f)
+		{
+			continue;	// moved out of the window
+		}
+		++Checked;
+		Moved += Later.ContainsByPredicate([&](const AKCCityStreamer::FSkyCar& L) { return L.Location.Equals(Ahead, 1.f) && L.Yaw == Car.Yaw; });
+	}
+	TestTrue(TEXT("streams move at their speed along their heading"), Checked > 10 && Moved == Checked);
+
+	// Pads: down over 12 s, parked 30 s, up over 12 s, then empty.
+	TestEqual(TEXT("arrives from the approach height"), AKCCityStreamer::PadCarHeight(0.0, 0.f, 70.f, 12000.f), 12000.f, 1.f);
+	TestEqual(TEXT("parked"), AKCCityStreamer::PadCarHeight(20.0, 0.f, 70.f, 12000.f), 0.f, 0.01f);
+	TestEqual(TEXT("leaves to the approach height"), AKCCityStreamer::PadCarHeight(53.999, 0.f, 70.f, 12000.f), 12000.f, 5.f);
+	TestTrue(TEXT("then the pad is empty"), AKCCityStreamer::PadCarHeight(60.0, 0.f, 70.f, 12000.f) < 0.f);
+	TestEqual(TEXT("phase shifts the cycle"), AKCCityStreamer::PadCarHeight(0.0, 20.f, 70.f, 12000.f), 0.f, 0.01f);
+	return true;
+}
+
 #endif
