@@ -118,6 +118,11 @@ void AKCDayNight::Tick(float DeltaTime)
 	}
 }
 
+FLinearColor AKCDayNight::FogInscattering(float Daylight, const FLinearColor& DayColor, const FLinearColor& GlowColor, float GlowLuminance)
+{
+	return FMath::Lerp(GlowColor * GlowLuminance, DayColor, FMath::Clamp(Daylight, 0.f, 1.f));
+}
+
 void AKCDayNight::Apply()
 {
 	const float Day = Daylight(Hour);
@@ -134,6 +139,7 @@ void AKCDayNight::Apply()
 	if (Fog)
 	{
 		Fog->GetComponent()->SetFogDensity(FMath::Lerp(FogDensityNight, FogDensityDay, Day));
+		Fog->GetComponent()->SetFogInscatteringColor(FogInscattering(Day, FogColorDay, CityGlowColor, CityGlowLuminance));
 	}
 	if (Sky)
 	{

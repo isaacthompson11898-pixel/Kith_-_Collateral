@@ -23,4 +23,19 @@ bool FKCDayNightTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCCityGlowTest, "KithCollateral.DayNight.CityGlow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCCityGlowTest::RunTest(const FString& Parameters)
+{
+	const FLinearColor Glow(1.f, 0.62f, 0.38f);
+	TestTrue(TEXT("by day the fog keeps its day colour"), AKCDayNight::FogInscattering(1.f, FLinearColor::Black, Glow, 0.6f).Equals(FLinearColor::Black));
+	const FLinearColor Night = AKCDayNight::FogInscattering(0.f, FLinearColor::Black, Glow, 0.6f);
+	TestTrue(TEXT("at night the fog glows with the city"), Night.Equals(Glow * 0.6f));
+	TestTrue(TEXT("the glow is warm"), Night.R > Night.B);
+	const FLinearColor Dusk = AKCDayNight::FogInscattering(0.5f, FLinearColor::Black, Glow, 0.6f);
+	TestTrue(TEXT("it fades in through dusk"), Dusk.R > 0.f && Dusk.R < Night.R);
+	return true;
+}
+
 #endif

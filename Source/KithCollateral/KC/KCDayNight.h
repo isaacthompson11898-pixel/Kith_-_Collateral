@@ -32,6 +32,9 @@ public:
 	/** Sun pitch at Hour (0-24): 0 at 6:00 rising, -90 overhead at noon, +90 straight under the city at midnight. Pure so it can be tested. */
 	static float SunPitch(float Hour);
 
+	/** Fog glow for the time of day: DayColor by day, the city's light pollution (GlowColor * GlowLuminance) at night. Pure so it can be tested. */
+	static FLinearColor FogInscattering(float Daylight, const FLinearColor& DayColor, const FLinearColor& GlowColor, float GlowLuminance);
+
 	/** 0 at night, easing to 1 in full day (dusk and dawn in between). Pure so it can be tested. */
 	static float Daylight(float Hour);
 
@@ -61,6 +64,18 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Fog")
 	float FogDensityNight = 0.05f;
+
+	/** Light pollution: at night the height fog glows with the city's lights (warm sodium and neon). The fog is densest
+	 *  low down, so the glow pools along the streets and round the feet of the buildings and fades with height. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Fog")
+	FLinearColor CityGlowColor = FLinearColor(1.f, 0.62f, 0.38f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Fog", meta = (ClampMin = "0"))
+	float CityGlowLuminance = 0.6f;
+
+	/** Fog glow by day; black lets the sky atmosphere colour the fog (as L_Proto_01 is set up). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Fog")
+	FLinearColor FogColorDay = FLinearColor::Black;
 
 	/** Volumetric fog extinction scale: higher gives thicker light shafts. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Day Night|Fog")
