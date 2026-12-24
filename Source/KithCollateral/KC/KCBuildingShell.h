@@ -25,7 +25,7 @@ public:
 /**
  * Greybox spike: turns a footprint into a walkable blank interior made of cubes.
  * The first build generates the layout and saves it; every later build loads the saved one, so the building stays as found.
- * shortcut: builds in place at BeginPlay; move the build to the moment the player enters, and the interior to its own streamed space.
+ * shortcut: builds in place at BeginPlay; move the build to the moment the player enters; it stays in place, inside the real exterior.
  * shortcut: the elevator is an enclosed shaft with a door on every floor and no car yet.
  */
 UCLASS()

@@ -13,6 +13,7 @@ The player can enter any building. The interior is generated the first time they
 5. **State resets.** Bodies, container contents and similar return to default if the player stays away for a set in-game time. The time is a tuning field; Isaac's range is 2 to 5 in-game days, starting at 3.
 6. **The alarm is one on/off state per building.** It changes the lighting and locks the elevator, and does nothing else. Anything may call it. Triggers and clear conditions (timer, switch, everyone cleared out) are added one at a time.
 7. The alarm stays on until every active trigger has cleared, and a reset clears it. Stairs stay usable during an alarm.
+8. **The interior is part of the building** (Isaac, 24 Dec 2026). It is built in place, inside the real exterior, and the player walks in through the door. No separate streamed space and no door transition.
 
 Assumed, not confirmed by Isaac: bodies don't count as occupants for "everyone cleared out".
 
@@ -31,6 +32,7 @@ Assumed, not confirmed by Isaac: bodies don't count as occupants for "everyone c
 - **One street door only.** The plan asked for at least two exits. `Validate` does not check this.
 - **Tiny buildings have no elevator or stairs**, which departs from decision 3.
 - **Corridors waste space:** some run along outer walls, some lead past one room, and a few dead-end.
+- **The exterior is ignored.** The shell builds its own outer walls and roof; it does not open or fit inside a real building mesh yet.
 - **Slanted walls become steps**, because the floor is a square grid. The interior can be noticeably smaller than the exterior.
 - **A changed footprint replaces the saved layout**, which departs from decision 4 if a building is edited after release.
 - **The fallback building id is the actor's name**, which is not a safe save key.
@@ -40,7 +42,7 @@ Assumed, not confirmed by Isaac: bodies don't count as occupants for "everyone c
 ## Open questions for BLD-01
 Recommend an answer to each, with a reason. Isaac decides.
 1. Must tiny buildings have an elevator and stairs, or is a single room acceptable? What about one-storey buildings that could fit a core?
-2. Does the interior sit inside the exterior, or in a separate streamed space behind a door transition? Windows, gunfire through doors, chases that run indoors, and the grapple all depend on this.
+2. How does each city kit's exterior open up? Building in place needs a real doorway in the mesh and its collision, a hollow inside, and floors that line up with the outside windows. Check whether the kit buildings are hollow or solid, and recommend how to cut the door and handle windows.
 3. Where do footprints come from for the third-party city kits: mesh bounds, a slice through the mesh, or an authored volume?
 4. What is the stable building id? Streamed buildings already carry a ward code (`FND-Q2-NE-MARKET-LOW`), which could be its prefix.
 5. When a shipped building's exterior changes, do we keep the saved layout, or replace it?
@@ -66,8 +68,8 @@ Recommend an answer to each, with a reason. Isaac decides.
 **BLD-03 Better floor plans.** Needs 01, 02. Remove wasted corridors and add the agreed number of exits, with a `Validate` rule for them.
 *Done when:* the sweep test passes, corridor share of floor area is measured before and after, and Isaac approves sample plans.
 
-**BLD-04 Generate on entry.** Needs 01, 02. Start building as the player nears the door, spread over frames, in the space chosen in BLD-01. Leaving returns them to the same door.
-*Done when:* unentered buildings create no interior, and the worst frame cost on entry is measured and inside the agreed budget.
+**BLD-04 Generate on entry.** Needs 01, 02. Start building as the player nears the door, spread over frames, in place inside the exterior. The player walks in and out with no transition. Open the doorway in the exterior mesh and its collision, and decide when an interior is unloaded again after the player leaves.
+*Done when:* the player walks from street to interior and back without a cut, unentered buildings create no interior, nothing pokes through the exterior, and the worst frame cost on entry is measured and inside the agreed budget.
 
 **BLD-05 Real footprints.** Needs 01, 02. Get outline, height, door and stable id from buildings in the Foundation kit.
 *Done when:* at least ten different real buildings are enterable, and their interiors stay inside their exteriors.
