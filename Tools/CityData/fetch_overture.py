@@ -23,7 +23,7 @@ def groups(k):
         if s("bbox.xmin").min<=X1 and s("bbox.xmax").max>=X0 and s("bbox.ymin").min<=Y1 and s("bbox.ymax").max>=Y0:g.append(r)
     return k,g
 import pyarrow.compute as pc
-for name,pre,cols in [("building","theme=buildings/type=building/",["id","geometry","height","num_floors","class","subtype","sources","bbox"]),("segment","theme=transportation/type=segment/",["id","geometry","class","subtype","subclass","bbox","width_rules"]),("place","theme=places/type=place/",["id","geometry","categories","confidence","bbox"])]:
+for name,pre,cols in [("building","theme=buildings/type=building/",["id","geometry","height","num_floors","class","subtype","sources","bbox"]),("segment","theme=transportation/type=segment/",["id","geometry","class","subtype","subclass","bbox","width_rules"]),("place","theme=places/type=place/",["id","geometry","basic_category","confidence","bbox"])]:
     keys=ls(R+pre)
     with cf.ThreadPoolExecutor(12) as ex: hit=[h for h in ex.map(groups,keys) if h[1]]
     ts=[]

@@ -4,9 +4,12 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/SaveGame.h"
 #include "KC/KCBuildingLayout.h"
+#include "KC/KCFacade.h"
 #include "KCBuildingShell.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+class UTextRenderComponent;
 
 /**
  * Every building layout generated so far, keyed by building id. Grows as the player enters more buildings.
@@ -58,6 +61,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building|Tuning")
 	FKCBuildingParams Params;
 
+	/** Shopfronts and signs on the street side. Not saved: they come back the same from the building's footprint. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building|Tuning")
+	FKCFacadeParams FacadeParams;
+
+	/** Material for signs. Its "Color" parameter is set per trade; swap in a glowing one for neon. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building")
+	TObjectPtr<UMaterialInterface> SignMaterial;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building|Tuning", meta = (Units = "cm", ClampMin = "5.0"))
 	float WallThickness = 20.f;
 
@@ -85,6 +96,10 @@ public:
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Building")
 	FKCBuildingLayout Layout;
 
+	/** Shops and signs on the current building. */
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Building")
+	FKCFacade Facade;
+
 	/** True when the current layout was loaded from the save, false when it was generated just now. */
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Building")
 	bool bLayoutCameFromSave = false;
@@ -95,6 +110,8 @@ protected:
 private:
 	FName GetBuildingKey() const;
 	void BuildGeometry();
+	void BuildSigns();
+	void AddSignText(const FVector& Location, const FRotator& Facing, const FString& Text, float LetterHeight);
 	void BuildStairs(int32 Floor, int32 NumFloors);
 	void AddBox(const FVector& Center, const FVector& Size, const FQuat& Rotation = FQuat::Identity);
 	/** A wall piece along the edge of Cell facing Dir, between two offsets along that edge and two heights. */
@@ -105,6 +122,13 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Building")
 	TObjectPtr<UInstancedStaticMeshComponent> Blocks;
+
+	/** One per trade colour. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> SignBoxes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextRenderComponent>> SignTexts;
 
 	TArray<FTransform> PendingBlocks;
 };

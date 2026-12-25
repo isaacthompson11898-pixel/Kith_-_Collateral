@@ -37,10 +37,19 @@ Measured on 25 Dec 2026 from Overture Maps release 2026-12-16.0, in 300 m circle
 
 The preview is drawn from the generator's real output, but not in Unreal.
 
+## Shopfronts and signs
+`FKCFacadeGenerator` dresses the street side of each building. It is seeded by the building, so nothing extra is saved.
+- Ground-floor rooms on the street become shops: about half open to walk into, a quarter sell over a counter, a quarter shut.
+- Each shop has a sign board. More signs hang over the street, from 3.5 m up to 21 m.
+- The mix of trades follows 1,692 listed places in central Sham Shui Po, grouped into 11 kinds. Restaurants are by far the most common.
+- Sign count, sizes, colours and the open/counter/shut split are set by eye, not measured.
+- Words are placeholders ("NOODLES"), not real business names. Text is English because Unreal's default sign font has no Chinese characters.
+- An open shop is a second way into the building, beside the street door.
+
 ## Trying it in Unreal
 Place an `AKCGreyboxStreet` and press Play. Change `Seed` for another street of the same character. Every building is enterable. It builds all interiors at once (tens of thousands of blocks), so keep streets short until BLD-04.
 
-Not built yet: shopfronts, signs, side streets and junctions, bends, back rows behind the lanes, rooftop shacks, and lighting.
+Not built yet: glowing neon, awnings, windows, side streets and junctions, bends, back rows behind the lanes, rooftop shacks, and lighting.
 
 ## Sources and licences
 - **Overture Maps** building and street data is under ODbL, because it includes OpenStreetMap. Keep the raw data out of the game and this repo. Credit in the game: "Contains information from OpenStreetMap (openstreetmap.org/copyright) and Overture Maps Foundation, available under the ODbL."

@@ -87,6 +87,8 @@ void AKCGreyboxStreet::BuildStreet()
 		Building->Footprint.Points = { FVector2D(0.0, 0.0), FVector2D(Plot.Frontage, 0.0), FVector2D(Plot.Frontage, Plot.Depth), FVector2D(0.0, Plot.Depth) };
 		Building->Footprint.Height = Plot.Storeys * Building->Params.StoreyHeight + 1.f; // 1 cm spare so rounding never drops a storey
 		Building->Footprint.EntrancePoint = FVector2D(Plot.Frontage * 0.5, 0.0);
+		Building->FacadeParams = FacadeParams;
+		Building->FacadeParams.MaxSignReach = FMath::Min(FacadeParams.MaxSignReach, Profile.StreetWidth * Profile.SignReachShare);
 		Building->FinishSpawning(Where);
 		Building->BuildInterior();
 		Buildings.Add(Building);

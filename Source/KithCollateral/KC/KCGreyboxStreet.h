@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "KC/KCFacade.h"
 #include "KC/KCStreetLayout.h"
 #include "KCGreyboxStreet.generated.h"
 
@@ -28,6 +29,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street")
 	FKCStreetProfile Profile;
+
+	/** Shops and signs for every building on the street. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street")
+	FKCFacadeParams FacadeParams;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street", meta = (Units = "cm", ClampMin = "500.0"))
 	float StreetLength = 12000.f;

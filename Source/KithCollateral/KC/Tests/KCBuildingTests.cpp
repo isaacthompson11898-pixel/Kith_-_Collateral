@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 #include "KC/KCBuildingLayout.h"
+#include "KC/KCFacade.h"
 #include "KC/KCStreetLayout.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -161,6 +162,33 @@ bool FKCStreetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("buildings on both sides"), bBothSides[0] && bBothSides[1]);
 	TestTrue(TEXT("buildings never overlap"), bOrdered);
 	TestTrue(TEXT("buildings stay on the street"), bInside);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCFacadeTest, "KithCollateral.Building.ShopsAndSigns",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCFacadeTest::RunTest(const FString& Parameters)
+{
+	const FKCBuildingLayout Layout = FKCBuildingGenerator::Generate(MakeRect(1090.0, 1760.0, 2800.f), FKCBuildingParams());
+	FKCFacadeParams Params;
+	const FKCFacade Facade = FKCFacadeGenerator::Generate(Layout, Params);
+	TestTrue(TEXT("a street building has a shop"), Facade.Shops.Num() > 0);
+	TestTrue(TEXT("the street door is not part of a shop"), Facade.FindShop(Layout, Layout.Entrance.Cell) == nullptr);
+
+	int32 Hanging = 0;
+	bool bClear = true;
+	for (const FKCSign& Sign : Facade.Signs)
+	{
+		Hanging += Sign.bHanging ? 1 : 0;
+		bClear = bClear && (!Sign.bHanging || (Sign.Bottom >= Params.LowestSign && Sign.Reach <= Params.MaxSignReach));
+	}
+	TestTrue(TEXT("has hanging signs"), Hanging > 0);
+	TestTrue(TEXT("hanging signs are above heads and within reach"), bClear);
+	TestEqual(TEXT("same building, same signs"), FKCFacadeGenerator::Generate(Layout, Params).Signs.Num(), Facade.Signs.Num());
+
+	Params.bShopsAndSigns = false;
+	TestEqual(TEXT("can be switched off"), FKCFacadeGenerator::Generate(Layout, Params).Signs.Num(), 0);
 	return true;
 }
 

@@ -1,9 +1,12 @@
 #include "KC/KCBuildingShell.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -35,6 +38,12 @@ AKCBuildingShell::AKCBuildingShell()
 		Blocks->SetStaticMesh(Cube.Object);
 	}
 
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Plain(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (Plain.Succeeded())
+	{
+		SignMaterial = Plain.Object;
+	}
+
 	// A 24 m x 16 m, four-storey block with the street door in the middle of the front wall.
 	Footprint.Points = { FVector2D(0.0, 0.0), FVector2D(2400.0, 0.0), FVector2D(2400.0, 1600.0), FVector2D(0.0, 1600.0) };
 	Footprint.Height = 1400.f;
@@ -59,6 +68,23 @@ void AKCBuildingShell::ClearInterior()
 {
 	Blocks->ClearInstances();
 	PendingBlocks.Reset();
+	for (UInstancedStaticMeshComponent* Boxes : SignBoxes)
+	{
+		if (Boxes)
+		{
+			Boxes->DestroyComponent();
+		}
+	}
+	SignBoxes.Reset();
+	for (UTextRenderComponent* Text : SignTexts)
+	{
+		if (Text)
+		{
+			Text->DestroyComponent();
+		}
+	}
+	SignTexts.Reset();
+	Facade = FKCFacade();
 	Layout = FKCBuildingLayout();
 	bLayoutCameFromSave = false;
 }
@@ -116,7 +142,9 @@ void AKCBuildingShell::BuildInterior()
 		}
 	}
 
+	Facade = FKCFacadeGenerator::Generate(Layout, FacadeParams);
 	BuildGeometry();
+	BuildSigns();
 	UE_LOG(LogTemp, Log, TEXT("Building %s: %d floors, %d x %d cells, %s, %d blocks"), *Key.ToString(), Layout.Floors.Num(),
 		Layout.GridSize.X, Layout.GridSize.Y, bLayoutCameFromSave ? TEXT("loaded from save") : TEXT("generated"), Blocks->GetInstanceCount());
 }
@@ -219,7 +247,17 @@ void AKCBuildingShell::BuildGeometry()
 
 					const bool bStairDoor = bCore && bDoor
 						&& ((C == Layout.StairCellA && N == Layout.StairCellA + Layout.LobbyDir) || (N == Layout.StairCellA && C == Layout.StairCellA + Layout.LobbyDir));
-					if (bStairDoor)
+					const FKCShop* Shop = (Floor == 0 && !bDoor && !bNeighbourInside && D == Layout.Entrance.Dir) ? Facade.FindShop(Layout, C) : nullptr;
+					if (Shop && Shop->Front != EKCShopFront::Shut)
+					{
+						// Shop opening: nothing below the sign board, or a counter to lean on.
+						AddWallSpan(C, D, -Half - Overlap, Half + Overlap, FMath::Min(Z0 + FacadeParams.ShopHeight, WallTop), WallTop);
+						if (Shop->Front == EKCShopFront::Counter)
+						{
+							AddWallSpan(C, D, -Half - Overlap, Half + Overlap, Z0, Z0 + FacadeParams.CounterHeight);
+						}
+					}
+					else if (bStairDoor)
 					{
 						// The stair landing is at the elevator end of this cell: leave that open, wall the rest.
 						const float Landing = FMath::Min(StairLanding, Cell);
@@ -249,6 +287,100 @@ void AKCBuildingShell::BuildGeometry()
 
 	Blocks->AddInstances(PendingBlocks, false);
 	PendingBlocks.Reset();
+}
+
+void AKCBuildingShell::BuildSigns()
+{
+	if (Facade.Signs.Num() == 0)
+	{
+		return;
+	}
+
+	const FVector2D Out(Layout.Entrance.Dir.X, Layout.Entrance.Dir.Y);
+	const FIntPoint Step = FKCFacadeGenerator::Along(Layout);
+	const FVector2D Along(Step.X, Step.Y);
+	const FRotator FaceOut = FVector(Out.X, Out.Y, 0.0).Rotation();
+	const FRotator FaceAlong = FVector(Along.X, Along.Y, 0.0).Rotation();
+	const float LetterAspect = 0.7f; // rough width of a letter compared with its height, for fitting
+
+	SignBoxes.SetNum(FacadeParams.Trades.Num());
+	for (const FKCSign& Sign : Facade.Signs)
+	{
+		if (!FacadeParams.Trades.IsValidIndex(Sign.Trade))
+		{
+			continue;
+		}
+		const FKCTrade& Trade = FacadeParams.Trades[Sign.Trade];
+
+		TObjectPtr<UInstancedStaticMeshComponent>& Boxes = SignBoxes[Sign.Trade];
+		if (!Boxes)
+		{
+			Boxes = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
+			Boxes->SetMobility(EComponentMobility::Movable);
+			Boxes->SetupAttachment(RootComponent);
+			Boxes->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			Boxes->SetStaticMesh(Blocks->GetStaticMesh());
+			if (SignMaterial)
+			{
+				UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(SignMaterial, this);
+				Paint->SetVectorParameterValue(TEXT("Color"), Trade.Color);
+				Boxes->SetMaterial(0, Paint);
+			}
+			Boxes->RegisterComponent();
+		}
+
+		// The back edge sits on the outer face of the wall.
+		const FVector2D Wall = Sign.WallPoint + Out * (WallThickness * 0.5);
+		const FVector2D Center = Wall + Out * (Sign.Reach * 0.5);
+		const float Tall = Sign.Top - Sign.Bottom;
+		const FVector Middle(Center.X, Center.Y, (Sign.Bottom + Sign.Top) * 0.5);
+		const FVector Size(FMath::Abs(Along.X) * Sign.Width + FMath::Abs(Out.X) * Sign.Reach, FMath::Abs(Along.Y) * Sign.Width + FMath::Abs(Out.Y) * Sign.Reach, Tall);
+		Boxes->AddInstance(FTransform(FQuat::Identity, Middle, Size / GCubeSize));
+
+		const int32 Letters = FMath::Max(Trade.SignText.Len(), 1);
+		if (!Sign.bHanging)
+		{
+			const FVector Face = Middle + FVector(Out.X, Out.Y, 0.0) * (Sign.Reach * 0.5 + 1.0);
+			AddSignText(Face, FaceOut, Trade.SignText, FMath::Min(Tall * 0.7f, Sign.Width * 0.9f / (Letters * LetterAspect)));
+			continue;
+		}
+
+		// Hanging signs are read from both ends of the street. Tall ones stack their letters.
+		FString Text = Trade.SignText;
+		float LetterHeight = FMath::Min(Tall * 0.7f, Sign.Reach * 0.9f / (Letters * LetterAspect));
+		if (Tall > Sign.Reach)
+		{
+			Text.Reset();
+			for (int32 i = 0; i < Trade.SignText.Len(); ++i)
+			{
+				if (i > 0)
+				{
+					Text.AppendChar(TEXT('\n'));
+				}
+				Text.AppendChar(Trade.SignText[i]);
+			}
+			LetterHeight = FMath::Min(Tall * 0.85f / Letters, Sign.Reach * 0.8f);
+		}
+		const FVector Side = FVector(Along.X, Along.Y, 0.0) * (Sign.Width * 0.5 + 1.0);
+		AddSignText(Middle + Side, FaceAlong, Text, LetterHeight);
+		AddSignText(Middle - Side, FaceAlong + FRotator(0.0, 180.0, 0.0), Text, LetterHeight);
+	}
+}
+
+void AKCBuildingShell::AddSignText(const FVector& Location, const FRotator& Facing, const FString& Text, float LetterHeight)
+{
+	UTextRenderComponent* Render = NewObject<UTextRenderComponent>(this, NAME_None, RF_Transient);
+	Render->SetMobility(EComponentMobility::Movable);
+	Render->SetupAttachment(RootComponent);
+	Render->SetRelativeLocationAndRotation(Location, Facing);
+	Render->SetHorizontalAlignment(EHTA_Center);
+	Render->SetVerticalAlignment(EVRTA_TextCenter);
+	Render->SetWorldSize(LetterHeight);
+	Render->SetTextRenderColor(FColor::White);
+	Render->SetText(FText::FromString(Text));
+	Render->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Render->RegisterComponent();
+	SignTexts.Add(Render);
 }
 
 void AKCBuildingShell::BuildStairs(int32 Floor, int32 NumFloors)

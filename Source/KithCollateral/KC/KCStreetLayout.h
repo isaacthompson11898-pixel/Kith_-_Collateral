@@ -57,6 +57,10 @@ struct FKCStreetProfile
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street")
 	FKCSpread Storeys = FKCSpread(4.f, 9.f, 14.f);
 
+	/** Hanging signs reach at most this share of the street's width, so opposite sides never meet. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street", meta = (ClampMin = "0.0", ClampMax = "0.45"))
+	float SignReachShare = 0.4f;
+
 	/** Pushes every building up from the real-world storey count. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street", meta = (ClampMin = "0.1"))
 	float HeightScale = 1.5f;

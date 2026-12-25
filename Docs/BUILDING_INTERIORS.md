@@ -25,6 +25,7 @@ Assumed, not confirmed by Isaac: bodies don't count as occupants for "everyone c
 | `Source/KithCollateral/KC/KCBuildingShell.h/.cpp` | `AKCBuildingShell` builds the layout from cubes; `UKCBuildingSave` stores layouts by building id |
 | `Source/KithCollateral/KC/Tests/KCBuildingTests.cpp` | Automation tests, `KithCollateral.Building.*` |
 | `Source/KithCollateral/KC/KCStreetLayout.h/.cpp` | Lays buildings along a street from a district profile, see `Docs/DISTRICT_PROFILES.md` |
+| `Source/KithCollateral/KC/KCFacade.h/.cpp` | Shopfronts and signs for a building's street side, see `Docs/DISTRICT_PROFILES.md` |
 | `Source/KithCollateral/KC/KCGreyboxStreet.h/.cpp` | `AKCGreyboxStreet` builds that street from enterable shells |
 
 **Evidence so far:** the generator alone was compiled with g++ against stand-in engine types and run on 5,224 footprints; all passed `Validate`. The street generator was run the same way: 60 streets, 2,719 buildings, no overlaps, all valid. Both actors, the save and the Unreal tests have only been read through.
