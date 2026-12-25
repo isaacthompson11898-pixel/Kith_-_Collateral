@@ -23,15 +23,17 @@ Assumed, not confirmed by Isaac: bodies don't count as occupants for "everyone c
 |---|---|
 | `Source/KithCollateral/KC/KCBuildingLayout.h/.cpp` | Generator and `Validate`. Plain data, no world, seeded by a footprint hash |
 | `Source/KithCollateral/KC/KCBuildingShell.h/.cpp` | `AKCBuildingShell` builds the layout from cubes; `UKCBuildingSave` stores layouts by building id |
-| `Source/KithCollateral/KC/Tests/KCBuildingTests.cpp` | Four automation tests, `KithCollateral.Building.*` |
+| `Source/KithCollateral/KC/Tests/KCBuildingTests.cpp` | Automation tests, `KithCollateral.Building.*` |
+| `Source/KithCollateral/KC/KCStreetLayout.h/.cpp` | Lays buildings along a street from a district profile, see `Docs/DISTRICT_PROFILES.md` |
+| `Source/KithCollateral/KC/KCGreyboxStreet.h/.cpp` | `AKCGreyboxStreet` builds that street from enterable shells |
 
-**Evidence so far:** the generator alone was compiled with g++ against stand-in engine types and run on 5,224 footprints; all passed `Validate`. The shell, the save and the Unreal tests have only been read through.
+**Evidence so far:** the generator alone was compiled with g++ against stand-in engine types and run on 5,224 footprints; all passed `Validate`. The street generator was run the same way: 60 streets, 2,719 buildings, no overlaps, all valid. Both actors, the save and the Unreal tests have only been read through.
 
 ## Known gaps
 - **The elevator is not a shaft yet.** `BuildGeometry` puts a floor slab in the elevator cell on every storey, and there is no car.
 - **It builds at BeginPlay in one blocking call**, not on entry.
 - **One street door only.** The plan asked for at least two exits. `Validate` does not check this.
-- **Tiny buildings have no elevator or stairs**, which departs from decision 3.
+- **Tiny buildings have no elevator or stairs**, which departs from decision 3. The core now needs about 4.4 × 8.8 m, so a real 4.7 m wide Hong Kong tenement gets both.
 - **Corridors waste space:** some run along outer walls, some lead past one room, and a few dead-end.
 - **The exterior is ignored.** The shell builds its own outer walls and roof; it does not open or fit inside a real building mesh yet.
 - **Slanted walls become steps**, because the floor is a square grid. The interior can be noticeably smaller than the exterior.
@@ -62,7 +64,7 @@ Recommend an answer to each, with a reason. Isaac decides.
 **BLD-01 Refine the spec.** Read-only design review. Answer the eight open questions, challenge the task list, and flag anything in the decisions that will not work in play.
 *Done when:* every question has a recommendation and reason, and Isaac's answers are written into this file.
 
-**BLD-02 Compile and test the spike.** Needs the PC with Unreal and a session that can run commands. Editor closed: `python tools/ue.py build`, then `python tools/ue.py test`, from `Agents/kith-collateral-crew`. Fix what fails. Then place an `AKCBuildingShell` in a test map and walk it.
+**BLD-02 Compile and test the spike.** Needs the PC with Unreal and a session that can run commands. Editor closed: `python tools/ue.py build`, then `python tools/ue.py test`, from `Agents/kith-collateral-crew`. Fix what fails. Then place an `AKCBuildingShell` in a test map and walk it, and do the same with an `AKCGreyboxStreet`. Check the narrow stairs are comfortable: each flight is about 1 m wide.
 *Done when:* the log shows `BUILD: SUCCEEDED`, the `KithCollateral.Building.*` tests pass, the player climbs from the street door to the top floor, and a second Play logs `loaded from save`.
 
 ### Build

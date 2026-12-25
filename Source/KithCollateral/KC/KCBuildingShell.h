@@ -26,7 +26,7 @@ public:
  * Greybox spike: turns a footprint into a walkable blank interior made of cubes.
  * The first build generates the layout and saves it; every later build loads the saved one, so the building stays as found.
  * shortcut: builds in place at BeginPlay; move the build to the moment the player enters; it stays in place, inside the real exterior.
- * shortcut: the elevator is an enclosed shaft with a door on every floor and no car yet.
+ * shortcut: the elevator cell has a door and a floor slab on every storey; no open shaft or car yet.
  */
 UCLASS()
 class KITHCOLLATERAL_API AKCBuildingShell : public AActor
@@ -69,6 +69,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building|Tuning", meta = (Units = "cm", ClampMin = "180.0"))
 	float DoorHeight = 220.f;
+
+	/** Depth of the stair landings; also how wide the opening from the lobby is. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building|Tuning", meta = (Units = "cm", ClampMin = "100.0"))
+	float StairLanding = 130.f;
 
 	UPROPERTY(EditAnywhere, Category = "Building")
 	bool bBuildOnBeginPlay = true;

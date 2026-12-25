@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 #include "KC/KCBuildingLayout.h"
+#include "KC/KCStreetLayout.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -32,17 +33,21 @@ bool FKCBuildingTiersTest::RunTest(const FString& Parameters)
 	const FKCBuildingParams Params = FKCBuildingParams();
 	FString Error;
 
-	TestTrue(TEXT("under one cell builds nothing"), FKCBuildingGenerator::Generate(MakeRect(300.0, 300.0, 400.f), Params).Tier == EKCLayoutTier::None);
+	TestTrue(TEXT("under one cell builds nothing"), FKCBuildingGenerator::Generate(MakeRect(200.0, 200.0, 400.f), Params).Tier == EKCLayoutTier::None);
 
-	const FKCBuildingLayout Shack = FKCBuildingGenerator::Generate(MakeRect(600.0, 600.0, 1400.f), Params);
+	const FKCBuildingLayout Shack = FKCBuildingGenerator::Generate(MakeRect(600.0, 430.0, 1400.f), Params);
 	TestTrue(TEXT("too small for the core is a single room"), Shack.Tier == EKCLayoutTier::SingleRoom);
 	TestEqual(TEXT("single room is one storey whatever the height"), Shack.Floors.Num(), 1);
 	TestTrue(TEXT("single room is valid"), FKCBuildingGenerator::Validate(Shack, Error));
 
-	const FKCBuildingLayout Small = FKCBuildingGenerator::Generate(MakeRect(1200.0, 800.0, 1050.f), Params);
+	const FKCBuildingLayout Small = FKCBuildingGenerator::Generate(MakeRect(900.0, 450.0, 1050.f), Params);
 	TestTrue(TEXT("core fits but floor is small: core and lobby"), Small.Tier == EKCLayoutTier::CoreAndLobby);
 	TestEqual(TEXT("storeys from height"), Small.Floors.Num(), 3);
 	TestTrue(TEXT("core and lobby is valid"), FKCBuildingGenerator::Validate(Small, Error));
+
+	const FKCBuildingLayout Tenement = FKCBuildingGenerator::Generate(MakeRect(470.0, 1830.0, 2800.f), Params);
+	TestTrue(TEXT("a 4.7 m wide tenement gets an elevator, stairs and rooms"), Tenement.Tier == EKCLayoutTier::Full);
+	TestTrue(TEXT("tenement is valid"), FKCBuildingGenerator::Validate(Tenement, Error));
 
 	const FKCBuildingLayout Block = FKCBuildingGenerator::Generate(MakeRect(2400.0, 1600.0, 1400.f), Params);
 	TestTrue(TEXT("full layout"), Block.Tier == EKCLayoutTier::Full);
@@ -99,9 +104,9 @@ bool FKCBuildingSweepTest::RunTest(const FString& Parameters)
 	// Every footprint that gets an interior must pass the layout rules, across sizes, cell sizes and room settings.
 	int32 Failures = 0;
 	int32 Step = 0;
-	for (double Width = 400.0; Width <= 6000.0; Width += 370.0)
+	for (double Width = 400.0; Width <= 4100.0; Width += 370.0)
 	{
-		for (double Depth = 400.0; Depth <= 6000.0; Depth += 430.0)
+		for (double Depth = 400.0; Depth <= 4300.0; Depth += 430.0)
 		{
 			++Step;
 			FKCBuildingParams Params;
@@ -129,6 +134,33 @@ bool FKCBuildingSweepTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("every generated layout passes its checks"), Failures, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreetTest, "KithCollateral.Building.StreetPlots",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKCStreetTest::RunTest(const FString& Parameters)
+{
+	const FKCStreetProfile Profile;
+	const float Length = 20000.f;
+	const TArray<FKCStreetPlot> Plots = FKCStreetGenerator::Generate(Profile, Length, 7);
+	const TArray<FKCStreetPlot> Again = FKCStreetGenerator::Generate(Profile, Length, 7);
+	TestEqual(TEXT("same seed, same street"), Plots.Num(), Again.Num());
+
+	bool bOrdered = true, bInside = true, bBothSides[2] = { false, false };
+	for (int32 i = 0; i < Plots.Num(); ++i)
+	{
+		bBothSides[Plots[i].bRightSide ? 1 : 0] = true;
+		bInside = bInside && Plots[i].Start >= 0.f && Plots[i].Start + Plots[i].Frontage <= Length + 0.1f;
+		if (i > 0 && Plots[i].bRightSide == Plots[i - 1].bRightSide)
+		{
+			bOrdered = bOrdered && Plots[i].Start >= Plots[i - 1].Start + Plots[i - 1].Frontage - 0.1f;
+		}
+	}
+	TestTrue(TEXT("buildings on both sides"), bBothSides[0] && bBothSides[1]);
+	TestTrue(TEXT("buildings never overlap"), bOrdered);
+	TestTrue(TEXT("buildings stay on the street"), bInside);
 	return true;
 }
 

@@ -13,29 +13,6 @@ namespace
 	const uint8 WStairs = 4;
 	const uint8 WRoom = 5;
 
-	/** splitmix64. Own generator so layouts don't depend on engine randomness. */
-	struct FKCRng
-	{
-		uint64 State;
-
-		explicit FKCRng(uint64 Seed) : State(Seed) {}
-
-		uint32 Next()
-		{
-			State += 0x9E3779B97F4A7C15ull;
-			uint64 Z = State;
-			Z = (Z ^ (Z >> 30)) * 0xBF58476D1CE4E5B9ull;
-			Z = (Z ^ (Z >> 27)) * 0x94D049BB133111EBull;
-			return static_cast<uint32>((Z ^ (Z >> 31)) >> 32);
-		}
-
-		/** Inclusive range. */
-		int32 Range(int32 Min, int32 Max)
-		{
-			return Max <= Min ? Min : Min + static_cast<int32>(Next() % static_cast<uint32>(Max - Min + 1));
-		}
-	};
-
 	struct FCore
 	{
 		FIntPoint Elevator = FIntPoint(0, 0);
@@ -43,6 +20,8 @@ namespace
 		FIntPoint StairB = FIntPoint(0, 0);
 		FIntPoint LobbyDir = FIntPoint(0, 0);
 		FIntPoint Axis = FIntPoint(0, 0);
+		FIntPoint Start = FIntPoint(0, 0);
+		int32 Length = 0; // elevator cell + stair cells, in line from Start along Axis
 	};
 
 	struct FGrid
@@ -194,11 +173,11 @@ namespace
 	}
 
 	/**
-	 * Picks where the core goes: three cells in a row with a three-cell lobby beside them, as central as possible,
+	 * Picks where the core goes: CoreLength cells in a row with a lobby of the same length beside them, as central as possible,
 	 * running along the footprint's longer side. Prefers spots that don't cut any floor space off from the lobby.
 	 * On success Mask is reduced to the cells that can be reached from the lobby (plus the core).
 	 */
-	bool PlaceCore(const FGrid& G, TArray<uint8>& Mask, FKCRng& Rng, FCore& OutCore)
+	bool PlaceCore(const FGrid& G, TArray<uint8>& Mask, int32 CoreLength, FKCRng& Rng, FCore& OutCore)
 	{
 		struct FCandidate
 		{
@@ -224,7 +203,7 @@ namespace
 				++Count;
 			}
 		}
-		if (Count < 6)
+		if (Count < CoreLength * 2)
 		{
 			return false;
 		}
@@ -246,7 +225,7 @@ namespace
 					const FIntPoint Lobby = Perp * Side;
 					bool bFits = true;
 					double BlockX = 0.0, BlockY = 0.0;
-					for (int32 k = 0; k < 3 && bFits; ++k)
+					for (int32 k = 0; k < CoreLength && bFits; ++k)
 					{
 						const FIntPoint CoreCell = Start + Axis * k;
 						const FIntPoint LobbyCell = CoreCell + Lobby;
@@ -258,7 +237,7 @@ namespace
 					{
 						continue;
 					}
-					const double Dx = BlockX / 6.0 - CentreX, Dy = BlockY / 6.0 - CentreY;
+					const double Dx = BlockX / (2.0 * CoreLength) - CentreX, Dy = BlockY / (2.0 * CoreLength) - CentreY;
 					FCandidate Candidate;
 					Candidate.Start = Start;
 					Candidate.Axis = Axis;
@@ -292,13 +271,13 @@ namespace
 			const FCandidate& C = Candidates[Pick];
 
 			TArray<uint8> Passable = Mask;
-			for (int32 k = 0; k < 3; ++k)
+			for (int32 k = 0; k < CoreLength; ++k)
 			{
 				Passable[G.Idx(C.Start + C.Axis * k)] = 0;
 			}
 			TArray<uint8> Reach;
 			Flood(G, Passable, C.Start + C.Lobby, Reach);
-			const bool bWhole = CountCells(Reach) == Count - 3;
+			const bool bWhole = CountCells(Reach) == Count - CoreLength;
 			if (Fallback < 0)
 			{
 				Fallback = Pick;
@@ -311,16 +290,30 @@ namespace
 				const bool bElevatorFirst = Rng.Range(0, 1) == 0;
 				OutCore.Axis = Chosen.Axis;
 				OutCore.LobbyDir = Chosen.Lobby;
-				OutCore.Elevator = Chosen.Start + Chosen.Axis * (bElevatorFirst ? 0 : 2);
-				OutCore.StairA = Chosen.Start + Chosen.Axis;
-				OutCore.StairB = Chosen.Start + Chosen.Axis * (bElevatorFirst ? 2 : 0);
+				OutCore.Elevator = Chosen.Start + Chosen.Axis * (bElevatorFirst ? 0 : CoreLength - 1);
+				OutCore.StairA = Chosen.Start + Chosen.Axis * (bElevatorFirst ? 1 : CoreLength - 2);
+				OutCore.Start = Chosen.Start;
+				OutCore.Length = CoreLength;
+				OutCore.StairB = Chosen.Start + Chosen.Axis * (bElevatorFirst ? CoreLength - 1 : 0);
 
 				// Anything the core cuts off from the lobby is sealed.
 				Mask = bWhole ? Reach : FallbackReach;
-				for (int32 k = 0; k < 3; ++k)
+				for (int32 k = 0; k < CoreLength; ++k)
 				{
 					Mask[G.Idx(Chosen.Start + Chosen.Axis * k)] = 1;
 				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool IsCoreCell(const FCore& Core, FIntPoint C)
+	{
+		for (int32 k = 0; k < Core.Length; ++k)
+		{
+			if (Core.Start + Core.Axis * k == C)
+			{
 				return true;
 			}
 		}
@@ -513,9 +506,11 @@ namespace
 		}
 		else if (Core)
 		{
+			for (int32 k = 0; k < Core->Length; ++k)
+			{
+				Work[G.Idx(Core->Start + Core->Axis * k)] = WStairs;
+			}
 			Work[G.Idx(Core->Elevator)] = WElevator;
-			Work[G.Idx(Core->StairA)] = WStairs;
-			Work[G.Idx(Core->StairB)] = WStairs;
 
 			if (Tier == EKCLayoutTier::CoreAndLobby)
 			{
@@ -529,12 +524,17 @@ namespace
 			}
 			else
 			{
-				// Lobby in front of the core, then a spine corridor running on from both ends of it.
-				const FIntPoint LobbyMid = Core->StairA + Core->LobbyDir;
-				Work[G.Idx(LobbyMid)] = WCorridor;
-				for (int32 Sign = -1; Sign <= 1; Sign += 2)
+				// Lobby in front of the core, then a spine corridor running on from both ends of it. Narrow buildings
+				// stop at the lobby, so the front and back rooms keep the full width.
+				for (int32 k = 0; k < Core->Length; ++k)
 				{
-					for (FIntPoint C = LobbyMid + Core->Axis * Sign; G.In(C) && Work[G.Idx(C)] == WFree; C = C + Core->Axis * Sign)
+					Work[G.Idx(Core->Start + Core->Axis * k + Core->LobbyDir)] = WCorridor;
+				}
+				const bool bNarrow = (Core->Axis.X != 0 ? G.H : G.W) <= 3;
+				for (int32 Sign = -1; Sign <= 1 && !bNarrow; Sign += 2)
+				{
+					const FIntPoint End = Core->Start + Core->Axis * (Sign < 0 ? 0 : Core->Length - 1) + Core->LobbyDir;
+					for (FIntPoint C = End + Core->Axis * Sign; G.In(C) && Work[G.Idx(C)] == WFree; C = C + Core->Axis * Sign)
 					{
 						Work[G.Idx(C)] = WCorridor;
 					}
@@ -671,6 +671,21 @@ namespace
 		}
 	}
 
+	/** Every cell of the stairwell, from the landing end to the far end, is stairs on this floor. */
+	bool StairsIntact(const FKCBuildingLayout& Layout, int32 Floor)
+	{
+		const FIntPoint Step = Layout.StairCellA - Layout.ElevatorCell;
+		const FIntPoint Run = Layout.StairCellB - Layout.StairCellA;
+		for (int32 k = 0; k <= FMath::Abs(Run.X) + FMath::Abs(Run.Y); ++k)
+		{
+			if (Layout.CellAt(Floor, Layout.StairCellA + Step * k) != EKCCellType::Stairs)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool SameDoor(const FKCLayoutDoor& Door, FIntPoint A, FIntPoint B)
 	{
 		return (Door.Cell == A && Door.Cell + Door.Dir == B) || (Door.Cell == B && Door.Cell + Door.Dir == A);
@@ -759,7 +774,8 @@ FKCBuildingLayout FKCBuildingGenerator::Generate(const FKCBuildingFootprint& Foo
 	FKCRng Rng(static_cast<uint64>(static_cast<uint32>(Layout.FootprintHash)) * 0x2545F4914F6CDD1Dull + 0x9E3779B97F4A7C15ull);
 
 	FCore Core;
-	const bool bHasCore = PlaceCore(G, Mask, Rng, Core);
+	const int32 StairCells = FMath::Max(static_cast<int32>((Params.MinStairLength + Params.CellSize - 1.f) / Params.CellSize), 2);
+	const bool bHasCore = PlaceCore(G, Mask, StairCells + 1, Rng, Core);
 	if (!bHasCore)
 	{
 		Layout.Tier = EKCLayoutTier::SingleRoom;
@@ -778,7 +794,7 @@ FKCBuildingLayout FKCBuildingGenerator::Generate(const FKCBuildingFootprint& Foo
 	for (int32 i = 0; i < G.Num(); ++i)
 	{
 		const FIntPoint C = G.Cell(i);
-		if (!Mask[i] || (bHasCore && (C == Core.Elevator || C == Core.StairA || C == Core.StairB)))
+		if (!Mask[i] || (bHasCore && IsCoreCell(Core, C)))
 		{
 			continue;
 		}
@@ -843,10 +859,12 @@ bool FKCBuildingGenerator::Validate(const FKCBuildingLayout& Layout, FString& Ou
 	if (bCore)
 	{
 		const FIntPoint Step = Layout.StairCellA - Layout.ElevatorCell;
-		const bool bInLine = FMath::Abs(Step.X) + FMath::Abs(Step.Y) == 1 && Layout.StairCellB - Layout.StairCellA == Step;
+		const FIntPoint Run = Layout.StairCellB - Layout.StairCellA;
+		const int32 RunCells = FMath::Abs(Run.X) + FMath::Abs(Run.Y);
+		const bool bInLine = FMath::Abs(Step.X) + FMath::Abs(Step.Y) == 1 && RunCells >= 1 && Run == Step * RunCells;
 		if (!bInLine || !Layout.InGrid(Layout.ElevatorCell) || !Layout.InGrid(Layout.StairCellB))
 		{
-			OutError = TEXT("core cells are not three in a row");
+			OutError = TEXT("core cells are not in a row");
 			return false;
 		}
 	}
@@ -870,8 +888,7 @@ bool FKCBuildingGenerator::Validate(const FKCBuildingLayout& Layout, FString& Ou
 			const FIntPoint LobbyA = Layout.StairCellA + Layout.LobbyDir;
 			const FIntPoint LobbyElevator = Layout.ElevatorCell + Layout.LobbyDir;
 			if (Layout.CellAt(Floor, Layout.ElevatorCell) != EKCCellType::Elevator
-				|| Layout.CellAt(Floor, Layout.StairCellA) != EKCCellType::Stairs
-				|| Layout.CellAt(Floor, Layout.StairCellB) != EKCCellType::Stairs)
+				|| !StairsIntact(Layout, Floor))
 			{
 				OutError = TEXT("core is missing or moved on a floor");
 				return false;

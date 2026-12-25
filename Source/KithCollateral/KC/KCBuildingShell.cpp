@@ -221,10 +221,11 @@ void AKCBuildingShell::BuildGeometry()
 						&& ((C == Layout.StairCellA && N == Layout.StairCellA + Layout.LobbyDir) || (N == Layout.StairCellA && C == Layout.StairCellA + Layout.LobbyDir));
 					if (bStairDoor)
 					{
-						// The stair landing is the half of this cell next to the elevator: leave that half open, wall the rest.
+						// The stair landing is at the elevator end of this cell: leave that open, wall the rest.
+						const float Landing = FMath::Min(StairLanding, Cell);
 						const FIntPoint ToElevator = Layout.ElevatorCell - Layout.StairCellA;
 						const float Side = (-D.Y * ToElevator.X + D.X * ToElevator.Y) > 0 ? 1.f : -1.f; // which way along the edge the elevator is
-						AddWallSpan(C, D, Side > 0.f ? -Half - Overlap : 0.f, Side > 0.f ? 0.f : Half + Overlap, Z0, WallTop);
+						AddWallSpan(C, D, Side > 0.f ? -Half - Overlap : Landing - Half, Side > 0.f ? Half - Landing : Half + Overlap, Z0, WallTop);
 					}
 					else if (bDoor)
 					{
@@ -252,14 +253,17 @@ void AKCBuildingShell::BuildGeometry()
 
 void AKCBuildingShell::BuildStairs(int32 Floor, int32 NumFloors)
 {
-	// Dog-leg stair in the two stair cells. Along the well (U): floor landing, two flights side by side, half landing.
+	// Dog-leg stair along the stairwell. Along the well (U): floor landing, two flights side by side, half landing.
 	// Across it (V): flight 2 runs beside the lobby wall, flight 1 along the far wall.
 	const float Cell = Layout.CellSize;
 	const float Storey = Layout.StoreyHeight;
 	const float Z0 = Floor * Storey;
 
 	const FIntPoint UCell = Layout.StairCellB - Layout.StairCellA;
-	const FVector2D U(UCell.X, UCell.Y);
+	const float Length = (FMath::Abs(UCell.X) + FMath::Abs(UCell.Y) + 1) * Cell;
+	const float Landing = FMath::Min(StairLanding, Cell);
+	const FIntPoint UStep = Layout.StairCellA - Layout.ElevatorCell;
+	const FVector2D U(UStep.X, UStep.Y);
 	const FVector2D V(-Layout.LobbyDir.X, -Layout.LobbyDir.Y);
 	const FVector2D Origin = CellCenter(Layout.StairCellA) - U * (Cell * 0.5) - V * (Cell * 0.5);
 	auto At = [&](float Along, float Across, float Z)
@@ -269,20 +273,20 @@ void AKCBuildingShell::BuildStairs(int32 Floor, int32 NumFloors)
 	};
 	auto AddLanding = [&](float AlongFrom, float AlongTo, float ZTop)
 	{
-		const float Length = AlongTo - AlongFrom;
-		const FVector Size(FMath::Abs(U.X) * Length + FMath::Abs(V.X) * Cell, FMath::Abs(U.Y) * Length + FMath::Abs(V.Y) * Cell, FloorThickness);
+		const float Depth = AlongTo - AlongFrom;
+		const FVector Size(FMath::Abs(U.X) * Depth + FMath::Abs(V.X) * Cell, FMath::Abs(U.Y) * Depth + FMath::Abs(V.Y) * Cell, FloorThickness);
 		AddBox(At((AlongFrom + AlongTo) * 0.5f, Cell * 0.5f, ZTop - FloorThickness * 0.5f), Size);
 	};
 
 	if (Floor > 0)
 	{
-		AddLanding(0.f, Cell * 0.5f, Z0); // where you step off onto this floor
+		AddLanding(0.f, Landing, Z0); // where you step off onto this floor
 	}
 	if (Floor < NumFloors - 1)
 	{
 		const float HalfUp = Z0 + Storey * 0.5f;
-		AddRamp(At(Cell * 0.5f, Cell * 0.75f, Z0), At(Cell * 1.5f, Cell * 0.75f, HalfUp), Cell * 0.5f);
-		AddLanding(Cell * 1.5f, Cell * 2.f, HalfUp);
-		AddRamp(At(Cell * 1.5f, Cell * 0.25f, HalfUp), At(Cell * 0.5f, Cell * 0.25f, Z0 + Storey), Cell * 0.5f);
+		AddRamp(At(Landing, Cell * 0.75f, Z0), At(Length - Landing, Cell * 0.75f, HalfUp), Cell * 0.5f);
+		AddLanding(Length - Landing, Length, HalfUp);
+		AddRamp(At(Length - Landing, Cell * 0.25f, HalfUp), At(Landing, Cell * 0.25f, Z0 + Storey), Cell * 0.5f);
 	}
 }
