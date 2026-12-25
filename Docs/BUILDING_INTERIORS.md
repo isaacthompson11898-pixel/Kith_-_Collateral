@@ -14,6 +14,7 @@ The player can enter any building. The interior is generated the first time they
 6. **The alarm is one on/off state per building.** It changes the lighting and locks the elevator, and does nothing else. Anything may call it. Triggers and clear conditions (timer, switch, everyone cleared out) are added one at a time.
 7. The alarm stays on until every active trigger has cleared, and a reset clears it. Stairs stay usable during an alarm.
 8. **The interior is part of the building** (Isaac, 24 Dec 2026). It is built in place, inside the real exterior, and the player walks in through the door. No separate streamed space and no door transition.
+9. **The ground floor loads first** (Isaac, 25 Dec 2026). Only the ground floor is built as the player approaches. The floors above load once the player walks in.
 
 Assumed, not confirmed by Isaac: bodies don't count as occupants for "everyone cleared out".
 
@@ -68,8 +69,14 @@ Recommend an answer to each, with a reason. Isaac decides.
 **BLD-03 Better floor plans.** Needs 01, 02. Remove wasted corridors and add the agreed number of exits, with a `Validate` rule for them.
 *Done when:* the sweep test passes, corridor share of floor area is measured before and after, and Isaac approves sample plans.
 
-**BLD-04 Generate on entry.** Needs 01, 02. Start building as the player nears the door, spread over frames, in place inside the exterior. The player walks in and out with no transition. Open the doorway in the exterior mesh and its collision, and decide when an interior is unloaded again after the player leaves.
-*Done when:* the player walks from street to interior and back without a cut, unentered buildings create no interior, nothing pokes through the exterior, and the worst frame cost on entry is measured and inside the agreed budget.
+**BLD-04 Generate on entry.** Needs 01, 02. Load in stages:
+- **Approach:** work out the whole layout (data only), then build the ground floor's geometry.
+- **Walk in:** save the layout, then build the floors above one at a time, nearest first, spread over frames. Saving here, not on approach, keeps buildings the player only walked past out of the save.
+- **Stairs and elevator:** the next floor up must be finished before the player can reach it. Elevator doors open only on a finished floor.
+- **Entry from above** (roof, grapple, jump pack), if BLD-01 allows it: build the floor being entered first, then its neighbours.
+
+Build in place inside the exterior. The player walks in and out with no transition. Open the doorway in the exterior mesh and its collision, and decide when an interior is unloaded again after the player leaves.
+*Done when:* the player walks from street to interior and back without a cut, walking past a building builds at most its ground floor and saves nothing, the player can never reach an unfinished floor, nothing pokes through the exterior, and the worst frame cost on entry is measured and inside the agreed budget.
 
 **BLD-05 Real footprints.** Needs 01, 02. Get outline, height, door and stable id from buildings in the Foundation kit.
 *Done when:* at least ten different real buildings are enterable, and their interiors stay inside their exteriors.
