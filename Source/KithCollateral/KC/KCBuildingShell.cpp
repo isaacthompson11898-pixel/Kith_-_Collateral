@@ -142,7 +142,7 @@ void AKCBuildingShell::BuildInterior()
 		}
 	}
 
-	Facade = FKCFacadeGenerator::Generate(Layout, FacadeParams);
+	Facade = FKCFacadeGenerator::Generate(Layout, FacadeParams, OtherStreetSides);
 	BuildGeometry();
 	BuildSigns();
 	UE_LOG(LogTemp, Log, TEXT("Building %s: %d floors, %d x %d cells, %s, %d blocks"), *Key.ToString(), Layout.Floors.Num(),
@@ -247,7 +247,7 @@ void AKCBuildingShell::BuildGeometry()
 
 					const bool bStairDoor = bCore && bDoor
 						&& ((C == Layout.StairCellA && N == Layout.StairCellA + Layout.LobbyDir) || (N == Layout.StairCellA && C == Layout.StairCellA + Layout.LobbyDir));
-					const FKCShop* Shop = (Floor == 0 && !bDoor && !bNeighbourInside && D == Layout.Entrance.Dir) ? Facade.FindShop(Layout, C) : nullptr;
+					const FKCShop* Shop = (Floor == 0 && !bDoor && !bNeighbourInside) ? Facade.FindShop(C, D) : nullptr;
 					if (Shop && Shop->Front != EKCShopFront::Shut)
 					{
 						// Shop opening: nothing below the sign board, or a counter to lean on.
@@ -296,11 +296,6 @@ void AKCBuildingShell::BuildSigns()
 		return;
 	}
 
-	const FVector2D Out(Layout.Entrance.Dir.X, Layout.Entrance.Dir.Y);
-	const FIntPoint Step = FKCFacadeGenerator::Along(Layout);
-	const FVector2D Along(Step.X, Step.Y);
-	const FRotator FaceOut = FVector(Out.X, Out.Y, 0.0).Rotation();
-	const FRotator FaceAlong = FVector(Along.X, Along.Y, 0.0).Rotation();
 	const float LetterAspect = 0.7f; // rough width of a letter compared with its height, for fitting
 
 	SignBoxes.SetNum(FacadeParams.Trades.Num());
@@ -328,6 +323,12 @@ void AKCBuildingShell::BuildSigns()
 			}
 			Boxes->RegisterComponent();
 		}
+
+		const FVector2D Out(Sign.Dir.X, Sign.Dir.Y);
+		const FIntPoint Step = FKCFacadeGenerator::Along(Sign.Dir);
+		const FVector2D Along(Step.X, Step.Y);
+		const FRotator FaceOut = FVector(Out.X, Out.Y, 0.0).Rotation();
+		const FRotator FaceAlong = FVector(Along.X, Along.Y, 0.0).Rotation();
 
 		// The back edge sits on the outer face of the wall.
 		const FVector2D Wall = Sign.WallPoint + Out * (WallThickness * 0.5);

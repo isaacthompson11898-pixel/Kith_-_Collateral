@@ -144,24 +144,32 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKCStreetTest, "KithCollateral.Building.StreetP
 bool FKCStreetTest::RunTest(const FString& Parameters)
 {
 	const FKCStreetProfile Profile;
-	const float Length = 20000.f;
-	const TArray<FKCStreetPlot> Plots = FKCStreetGenerator::Generate(Profile, Length, 7);
-	const TArray<FKCStreetPlot> Again = FKCStreetGenerator::Generate(Profile, Length, 7);
-	TestEqual(TEXT("same seed, same street"), Plots.Num(), Again.Num());
+	const FVector2D Size(20000.0, 16000.0);
+	const FKCNeighbourhood Area = FKCStreetGenerator::Generate(Profile, Size, 7);
+	TestEqual(TEXT("same seed, same streets"), FKCStreetGenerator::Generate(Profile, Size, 7).Plots.Num(), Area.Plots.Num());
+	TestTrue(TEXT("has buildings"), Area.Plots.Num() > 0);
+	TestTrue(TEXT("has side streets and junctions"), Area.Streets.Num() > 4 && Area.TJunctions > 0);
 
-	bool bOrdered = true, bInside = true, bBothSides[2] = { false, false };
-	for (int32 i = 0; i < Plots.Num(); ++i)
+	auto Overlap = [](const FBox2D& A, const FBox2D& B)
 	{
-		bBothSides[Plots[i].bRightSide ? 1 : 0] = true;
-		bInside = bInside && Plots[i].Start >= 0.f && Plots[i].Start + Plots[i].Frontage <= Length + 0.1f;
-		if (i > 0 && Plots[i].bRightSide == Plots[i - 1].bRightSide)
+		return A.Min.X < B.Max.X - 0.1 && B.Min.X < A.Max.X - 0.1 && A.Min.Y < B.Max.Y - 0.1 && B.Min.Y < A.Max.Y - 0.1;
+	};
+	bool bClear = true, bStreetsClear = true, bCorner = false;
+	for (int32 i = 0; i < Area.Plots.Num(); ++i)
+	{
+		bCorner = bCorner || Area.Plots[i].bStreetAtLowX || Area.Plots[i].bStreetAtHighX;
+		for (int32 j = 0; j < i; ++j)
 		{
-			bOrdered = bOrdered && Plots[i].Start >= Plots[i - 1].Start + Plots[i - 1].Frontage - 0.1f;
+			bClear = bClear && !Overlap(Area.Plots[i].Bounds(), Area.Plots[j].Bounds());
+		}
+		for (const FBox2D& Street : Area.Streets)
+		{
+			bStreetsClear = bStreetsClear && !Overlap(Area.Plots[i].Bounds(), Street);
 		}
 	}
-	TestTrue(TEXT("buildings on both sides"), bBothSides[0] && bBothSides[1]);
-	TestTrue(TEXT("buildings never overlap"), bOrdered);
-	TestTrue(TEXT("buildings stay on the street"), bInside);
+	TestTrue(TEXT("buildings never overlap"), bClear);
+	TestTrue(TEXT("no building stands in a street"), bStreetsClear);
+	TestTrue(TEXT("has corner buildings"), bCorner);
 	return true;
 }
 
@@ -174,7 +182,7 @@ bool FKCFacadeTest::RunTest(const FString& Parameters)
 	FKCFacadeParams Params;
 	const FKCFacade Facade = FKCFacadeGenerator::Generate(Layout, Params);
 	TestTrue(TEXT("a street building has a shop"), Facade.Shops.Num() > 0);
-	TestTrue(TEXT("the street door is not part of a shop"), Facade.FindShop(Layout, Layout.Entrance.Cell) == nullptr);
+	TestTrue(TEXT("the street door is not part of a shop"), Facade.FindShop(Layout.Entrance.Cell, Layout.Entrance.Dir) == nullptr);
 
 	int32 Hanging = 0;
 	bool bClear = true;
@@ -186,6 +194,13 @@ bool FKCFacadeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("has hanging signs"), Hanging > 0);
 	TestTrue(TEXT("hanging signs are above heads and within reach"), bClear);
 	TestEqual(TEXT("same building, same signs"), FKCFacadeGenerator::Generate(Layout, Params).Signs.Num(), Facade.Signs.Num());
+
+	bool bCornerDressed = false;
+	for (const FKCSign& Sign : FKCFacadeGenerator::Generate(Layout, Params, { FIntPoint(1, 0) }).Signs)
+	{
+		bCornerDressed = bCornerDressed || Sign.Dir == FIntPoint(1, 0);
+	}
+	TestTrue(TEXT("a corner building has signs on its other street"), bCornerDressed);
 
 	Params.bShopsAndSigns = false;
 	TestEqual(TEXT("can be switched off"), FKCFacadeGenerator::Generate(Layout, Params).Signs.Num(), 0);

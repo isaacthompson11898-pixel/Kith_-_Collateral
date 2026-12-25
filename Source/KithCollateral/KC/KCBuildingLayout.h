@@ -80,6 +80,10 @@ struct FKCBuildingFootprint
 	/** Where the street door is. The entrance is cut in the outer wall nearest this point. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building")
 	FVector2D EntrancePoint = FVector2D(0.0, 0.0);
+
+	/** Any number. Buildings of the same shape get the same interior and signs unless this differs. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building")
+	int32 Variation = 0;
 };
 
 /** A door in the wall between Cell and Cell + Dir. */

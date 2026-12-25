@@ -65,6 +65,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building|Tuning")
 	FKCFacadeParams FacadeParams;
 
+	/** Sides besides the one with the street door that also face a street: (-1, 0), (1, 0), (0, -1) or (0, 1) in local space. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building")
+	TArray<FIntPoint> OtherStreetSides;
+
 	/** Material for signs. Its "Color" parameter is set per trade; swap in a glowing one for neon. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Building")
 	TObjectPtr<UMaterialInterface> SignMaterial;

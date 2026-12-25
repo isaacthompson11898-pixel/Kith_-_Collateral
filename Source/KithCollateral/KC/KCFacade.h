@@ -83,11 +83,14 @@ enum class EKCShopFront : uint8
 	Shut,     // solid wall for now; reads as a closed shutter
 };
 
-/** A ground-floor room on the street, used as a shop. Covers NumCells cells from FirstCell along the facade. */
+/** A ground-floor room on the street, used as a shop. Covers NumCells cells from FirstCell along the side facing Dir. */
 USTRUCT(BlueprintType)
 struct FKCShop
 {
 	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Facade")
+	FIntPoint Dir = FIntPoint(0, 0);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Facade")
 	FIntPoint FirstCell = FIntPoint(0, 0);
@@ -107,6 +110,10 @@ USTRUCT(BlueprintType)
 struct FKCSign
 {
 	GENERATED_BODY()
+
+	/** The way the wall behind it faces. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Facade")
+	FIntPoint Dir = FIntPoint(0, 0);
 
 	/** Middle of the sign's back edge, on the wall. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Facade")
@@ -145,15 +152,15 @@ struct FKCFacade
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Facade")
 	TArray<FKCSign> Signs;
 
-	/** Shop whose front includes this ground-floor cell, or null. */
-	const FKCShop* FindShop(const FKCBuildingLayout& Layout, FIntPoint Cell) const;
+	/** Shop whose front includes this ground-floor cell's wall facing Dir, or null. */
+	const FKCShop* FindShop(FIntPoint Cell, FIntPoint Dir) const;
 };
 
-/** Dresses the side of a building that has the street door. Pure, and seeded by the building, so it never changes between visits. */
+/** Dresses the side of a building that has the street door, and any other sides on a street. Pure, and seeded by the building, so it never changes between visits. */
 struct KITHCOLLATERAL_API FKCFacadeGenerator
 {
-	static FKCFacade Generate(const FKCBuildingLayout& Layout, const FKCFacadeParams& Params);
+	static FKCFacade Generate(const FKCBuildingLayout& Layout, const FKCFacadeParams& Params, const TArray<FIntPoint>& OtherStreetSides = TArray<FIntPoint>());
 
-	/** Direction along the facade that shops and signs are measured in. */
-	static FIntPoint Along(const FKCBuildingLayout& Layout) { return FIntPoint(-Layout.Entrance.Dir.Y, Layout.Entrance.Dir.X); }
+	/** Direction along a side that its shops and signs are measured in. */
+	static FIntPoint Along(FIntPoint Dir) { return FIntPoint(-Dir.Y, Dir.X); }
 };

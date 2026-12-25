@@ -57,19 +57,16 @@ void AKCGreyboxStreet::BuildStreet()
 		return;
 	}
 
-	// Ground under the street and the deepest plots, just below the buildings' own floors.
-	const float HalfStreet = Profile.StreetWidth * 0.5f;
-	const float GroundWidth = Profile.StreetWidth + Profile.Depth.High * 2.f;
-	const float GroundThickness = 50.f;
-	Ground->SetRelativeScale3D(FVector(StreetLength, GroundWidth, GroundThickness) / 100.f); // engine cube is 100 cm
-	Ground->SetRelativeLocation(FVector(StreetLength * 0.5f, 0.f, -GroundThickness * 0.5f - 1.f));
+	// Ground under everything, just below the buildings' own floors.
+	const double GroundThickness = 50.0;
+	Ground->SetRelativeScale3D(FVector(Size.X, Size.Y, GroundThickness) / 100.0); // engine cube is 100 cm
+	Ground->SetRelativeLocation(FVector(Size.X * 0.5, Size.Y * 0.5, -GroundThickness * 0.5 - 1.0));
 
-	const TArray<FKCStreetPlot> Plots = FKCStreetGenerator::Generate(Profile, StreetLength, Seed);
-	for (const FKCStreetPlot& Plot : Plots)
+	const FKCNeighbourhood Area = FKCStreetGenerator::Generate(Profile, Size, Seed);
+	for (int32 Index = 0; Index < Area.Plots.Num(); ++Index)
 	{
-		// A building's front wall is its local Y = 0, facing -Y. The far side of the street is turned round to face it.
-		const FVector Corner = Plot.bRightSide ? FVector(Plot.Start, HalfStreet, 0.f) : FVector(Plot.Start + Plot.Frontage, -HalfStreet, 0.f);
-		const FTransform Local(FRotator(0.f, Plot.bRightSide ? 0.f : 180.f, 0.f), Corner);
+		const FKCStreetPlot& Plot = Area.Plots[Index];
+		const FTransform Local(FRotator(0.0, Plot.QuarterTurns * 90.0, 0.0), FVector(Plot.Corner.X, Plot.Corner.Y, 0.0));
 
 		FActorSpawnParameters Spawn;
 		Spawn.Owner = this;
@@ -87,11 +84,20 @@ void AKCGreyboxStreet::BuildStreet()
 		Building->Footprint.Points = { FVector2D(0.0, 0.0), FVector2D(Plot.Frontage, 0.0), FVector2D(Plot.Frontage, Plot.Depth), FVector2D(0.0, Plot.Depth) };
 		Building->Footprint.Height = Plot.Storeys * Building->Params.StoreyHeight + 1.f; // 1 cm spare so rounding never drops a storey
 		Building->Footprint.EntrancePoint = FVector2D(Plot.Frontage * 0.5, 0.0);
+		Building->Footprint.Variation = Index + 1; // plots come in few sizes: keeps two of the same size from being twins
+		if (Plot.bStreetAtLowX)
+		{
+			Building->OtherStreetSides.Add(FIntPoint(-1, 0));
+		}
+		if (Plot.bStreetAtHighX)
+		{
+			Building->OtherStreetSides.Add(FIntPoint(1, 0));
+		}
 		Building->FacadeParams = FacadeParams;
-		Building->FacadeParams.MaxSignReach = FMath::Min(FacadeParams.MaxSignReach, Profile.StreetWidth * Profile.SignReachShare);
+		Building->FacadeParams.MaxSignReach = FMath::Min(FacadeParams.MaxSignReach, Plot.NarrowestStreet * Profile.SignReachShare);
 		Building->FinishSpawning(Where);
 		Building->BuildInterior();
 		Buildings.Add(Building);
 	}
-	UE_LOG(LogTemp, Log, TEXT("Street %s: %d buildings along %.0f m"), *GetName(), Buildings.Num(), StreetLength / 100.f);
+	UE_LOG(LogTemp, Log, TEXT("Streets %s: %d buildings, %d crossroads, %d T-junctions"), *GetName(), Buildings.Num(), Area.Crossroads, Area.TJunctions);
 }

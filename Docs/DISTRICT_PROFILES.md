@@ -23,19 +23,33 @@ Measured on 25 Dec 2026 from Overture Maps release 2026-12-16.0, in 300 m circle
 | Main streets, wall to wall | 11.6 / 18.4 / 31.1 | 10.7 / 16.7 / 31.8 | 10.4 / 16.7 / 32.3 |
 | Lanes and gaps under 8 m | 1.8 / 3.1 / 6.6 | 1.8 / 3.3 / 6.5 | 2.1 / 3.8 / 7.2 |
 | Buildings touching a neighbour | 96% | 85% | 84% |
+| Street block, short side (between street centre lines) | 14 / 58 / 66 | 28 / 59 / 96 | 11 / 56 / 84 |
+| Street block, long side | 100 / 117 / 318 | 65 / 107 / 204 | 68 / 126 / 191 |
+| Junctions: three-way, four-way | 28, 26 | 32, 27 | 23, 52 |
 
 **Read with care:**
 - Floor counts are known for only 196 of the 830 Sham Shui Po buildings; for most of the other two areas.
 - "Lanes and gaps" also counts light wells inside a block, so real lanes are probably a little wider.
 - Width is the shorter side of each building, which is nearly always the street side here.
 
-**What Foundation uses** (defaults of `FKCStreetProfile`): the Sham Shui Po numbers, changed in two places by design:
+**What Foundation uses** (defaults of `FKCStreetProfile`): the Sham Shui Po numbers, changed in four places by design:
 - **Street 8 m wide**, not 18 m, so it feels squeezed. Real Hong Kong main streets are surprisingly wide.
 - **Heights × 1.5**, so there is almost no sky.
+- **Side streets 5 m wide.**
+- **Blocks up to 75 m long**, not about 100 m, so there is a turning more often.
 
 ![Preview](images/foundation_street_preview.png)
 
-The preview is drawn from the generator's real output, but not in Unreal.
+The preview shows the exact blocks the building code places, drawn outside Unreal. The wall colours and shop lights are only for the picture.
+
+## Streets and junctions
+`FKCStreetGenerator` divides an area with streets, then fills each block.
+- The first cut is a main street, later ones are side streets. A main street runs round the outside.
+- Where streets could cross, half do. The rest become T-junctions, so many views end at a building instead of open sky.
+- Each block is two rows of buildings back to back with a rear lane between them, like the real 40 m deep blocks. Lanes also cut through the rows.
+- Corner buildings have shops and signs on both streets. A shop on the corner is one business on both.
+- Plots are whole 2.2 m steps wide and deep, so neighbours' walls really meet. Real widths are rounded to the nearest step, so 4.5 to 5.3 m plots all come out 4.6 m.
+- About 1 building in 16 has a rear yard deeper than 15 m, where a block could not be divided evenly.
 
 ## Shopfronts and signs
 `FKCFacadeGenerator` dresses the street side of each building. It is seeded by the building, so nothing extra is saved.
@@ -47,9 +61,9 @@ The preview is drawn from the generator's real output, but not in Unreal.
 - An open shop is a second way into the building, beside the street door.
 
 ## Trying it in Unreal
-Place an `AKCGreyboxStreet` and press Play. Change `Seed` for another street of the same character. Every building is enterable. It builds all interiors at once (tens of thousands of blocks), so keep streets short until BLD-04.
+Place an `AKCGreyboxStreet` and press Play. It builds a 110 × 100 m area of about 45 buildings, starting at the actor and running along its +X and +Y. Change `Seed` for other streets of the same character, or `Size` for a bigger area. Every building is enterable. It builds all interiors at once (about 45,000 blocks), so expect a pause and keep the area small until BLD-04.
 
-Not built yet: glowing neon, awnings, windows, side streets and junctions, bends, back rows behind the lanes, rooftop shacks, and lighting.
+Not built yet: glowing neon, awnings, windows, bends and slanted streets, open squares, rooftop shacks, and lighting.
 
 ## Sources and licences
 - **Overture Maps** building and street data is under ODbL, because it includes OpenStreetMap. Keep the raw data out of the game and this repo. Credit in the game: "Contains information from OpenStreetMap (openstreetmap.org/copyright) and Overture Maps Foundation, available under the ODbL."
@@ -57,4 +71,4 @@ Not built yet: glowing neon, awnings, windows, side streets and junctions, bends
 - **Hong Kong government 3D models** (portal.csdi.gov.hk) allow commercial use with credit, and would fill in the missing heights. Not used yet.
 
 ## Measuring another city
-`Tools/CityData/fetch_overture.py` downloads an area, `measure_city.py` measures it. The three areas above came from the box `114.150 22.305 114.200 22.336`.
+`Tools/CityData/fetch_overture.py` downloads an area, `measure_city.py` measures its buildings and `measure_junctions.py` its blocks and junctions. The three areas above came from the box `114.150 22.305 114.200 22.336`.
