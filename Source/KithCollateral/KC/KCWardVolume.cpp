@@ -111,6 +111,13 @@ bool AKCWardVolume::StreetAt(const FVector2D& Local, FVector& OutLocation) const
 	{
 		return false;
 	}
+	// A trace that starts inside a solid building doesn't hit it, so a building taller than the box would pass both
+	// checks above. Someone standing there would overlap it: that catches it, and keeps people off walls.
+	const FVector Standing = Ground.ImpactPoint + FVector(0.f, 0.f, 92.f);
+	if (World->OverlapAnyTestByChannel(Standing, FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeCapsule(35.f, 90.f), Params))
+	{
+		return false;
+	}
 	OutLocation = Ground.ImpactPoint;
 	return true;
 }
@@ -122,14 +129,38 @@ bool AKCWardVolume::FindStreetSpot(uint32 Slot, uint32 Try, FVector& OutLocation
 	return StreetAt(FVector2D(X, Y), OutLocation);
 }
 
-bool AKCWardVolume::PickWalkTarget(FRandomStream& Stream, FVector& OutLocation) const
+bool AKCWardVolume::PickWalkTarget(const FVector& From, FRandomStream& Stream, FVector& OutLocation) const
 {
-	for (int32 Try = 0; Try < 6; ++Try)
+	const UWorld* World = GetWorld();
+	if (!World)
 	{
-		if (StreetAt(FVector2D(Stream.FRandRange(-HalfSize.X, HalfSize.X), Stream.FRandRange(-HalfSize.Y, HalfSize.Y)), OutLocation))
+		return false;
+	}
+	const FVector Local = GetActorTransform().InverseTransformPosition(From);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCWardWalk), false, this);
+	for (const AKCCrowdAgent* Agent : Agents)
+	{
+		Params.AddIgnoredActor(Agent);
+	}
+	for (int32 Try = 0; Try < 8; ++Try)
+	{
+		// Somewhere near, inside the volume. A straight line to a random point in the block nearly always hits a building.
+		const FVector2D Candidate(FMath::Clamp(Local.X + Stream.FRandRange(-WalkRange, WalkRange), -HalfSize.X, HalfSize.X),
+			FMath::Clamp(Local.Y + Stream.FRandRange(-WalkRange, WalkRange), -HalfSize.Y, HalfSize.Y));
+		FVector Ground;
+		if (!StreetAt(Candidate, Ground))
 		{
-			return true;
+			continue;
 		}
+		// Nothing in the way at waist height.
+		FHitResult Blocked;
+		const FVector Waist(0.f, 0.f, 50.f);
+		if (World->LineTraceSingleByChannel(Blocked, From - FVector(0.f, 0.f, 40.f), Ground + Waist, ECC_WorldStatic, Params))
+		{
+			continue;
+		}
+		OutLocation = Ground;
+		return true;
 	}
 	return false;
 }

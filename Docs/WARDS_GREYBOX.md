@@ -26,7 +26,18 @@ Status: first Unreal pass written on 27 Dec 2026, **never compiled or run in Unr
 Unreal is not installed where this was written, so nothing here ran inside the engine.
 - **Morpheus inside Unreal:** all of `Morpheus/src` compiled as one file the way Unreal's unity build would, with Unreal's macros (`check`, `PI`, `TEXT`...) already defined, no exceptions, no RTTI, and `-Wshadow-all -Wundef -Werror`, under clang and gcc. The full Morpheus test suite passes on that build, and a 120-day world gives the same state hash as the normal build.
 - **The ward logic and the Unreal tests:** `KCWardLogic.cpp` and `KCWardTests.cpp` were built with clang and gcc against a stand-in for Unreal's test macros, and all 4 tests pass (23 checks).
-- **Not checked:** the subsystem, the two actors and the console commands. They have only been read through against the Unreal API. MSVC is not checked, nor whether Unreal's MSVC float settings change Morpheus's results; Morpheus/PLAN.md D4 already plans saves of state, not replays.
+- **A scripted play outside Unreal (27 Dec 2026):** the real subsystem, volume, crowd agent and console commands, compiled with clang and gcc against a small stand-in engine (`Tools/WardStandIn/`), over a fake greybox street. The street has two rows of solid buildings, a cross street, back lanes and a hanging sign. All 132 checks pass:
+  - 56 of 60 crowd slots find a street spot, and nobody stands inside a building or on the sign;
+  - loading the area again gives the same people in the same spots;
+  - over a minute, 54 of 56 walk somewhere (18 m on average), and nobody walks into a building;
+  - `KC.Ward.Interact helped` promotes the person in view, with name, job, ward, memory and a gold label;
+  - a second promotion in the same ward and shift is refused, but still shows the scan;
+  - the promoted person is a known face when the area loads again, and `KC.Ward.Where`, `Known`, `List` and `Advance` work.
+- **The play found two bugs, now fixed:**
+  - People could stand inside a solid building taller than the volume's box, because a trace that starts inside a solid doesn't hit it. An overlap test at the spot now catches that. The greybox shells are hollow, so they'd have escaped it; solid city meshes wouldn't.
+  - Walking barely worked: a straight line to a random point in the block nearly always hit a building. Agents now pick a point within `WalkRange` that they can reach in a straight line.
+- **Rerun all of it** with `Tools/WardStandIn/run.sh` (clang++ or g++).
+- **Not checked:** the real Unreal API. The stand-in follows our reading of it, so a wrong function name or signature would still only show up in Unreal. MSVC is not checked, nor whether Unreal's MSVC float settings change Morpheus's results; Morpheus/PLAN.md D4 already plans saves of state, not replays.
 
 ## Feasibility findings
 1. **Morpheus fits in the game module as it is.** Compiling the sources in place avoids the new module that PLAN.md D5 would need Isaac for, and keeps one copy of the code. The CMake build stays the fast loop for rule changes.
@@ -43,7 +54,7 @@ Unreal is not installed where this was written, so nothing here ran inside the e
 9. **Building interiors can use the ward code.** BLD-01 question 4 asks for a stable building id; `GetWardAt` gives the ward code a building stands in, which could be its prefix.
 
 ## Known gaps
-- Agents walk straight lines and stop when blocked; no navmesh (a project setting, Tier 3) and no routines beyond walking and pausing.
+- Agents walk short straight lines to points they can see, and stop when something blocks them. There's no navmesh (a project setting, Tier 3) and no routines beyond walking and pausing.
 - The scan is a console command, not the visor, and the label floats over the head.
 - The world starts from seed 7 on first use and isn't saved (PLAN.md D4).
 - Tunables (`BaseCrowd`, `MaxCrowd`, walk speed, pauses) sit on the actors until `UKCTuning` exists. Morpheus's own tunables are still its defaults, not `DA_Tuning`.

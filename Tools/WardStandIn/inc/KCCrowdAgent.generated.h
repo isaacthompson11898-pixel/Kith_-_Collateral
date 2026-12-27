@@ -1,0 +1,2 @@
+#undef GENERATED_SUPER
+#define GENERATED_SUPER AActor

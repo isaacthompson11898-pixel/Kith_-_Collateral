@@ -27,8 +27,8 @@ public:
 	/** A point inside the volume, on ground with open sky above it (a street, not inside a building). False if none found. */
 	bool FindStreetSpot(uint32 Slot, uint32 Try, FVector& OutLocation) const;
 
-	/** A random street point for an agent's next walk. */
-	bool PickWalkTarget(FRandomStream& Stream, FVector& OutLocation) const;
+	/** A street point for an agent's next walk: within WalkRange of From, with nothing in the way. */
+	bool PickWalkTarget(const FVector& From, FRandomStream& Stream, FVector& OutLocation) const;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Ward")
 	void SpawnCrowd();
@@ -68,6 +68,10 @@ public:
 	/** Points with anything overhead lower than this are indoors or under cover, so not street. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ward", meta = (Units = "cm"))
 	float OpenSkyCheck = 4000.f;
+
+	/** Farthest an agent walks in one go. Short walks along the street, not across the block. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ward", meta = (Units = "cm"))
+	float WalkRange = 2500.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ward")
 	TSubclassOf<AKCCrowdAgent> AgentClass;

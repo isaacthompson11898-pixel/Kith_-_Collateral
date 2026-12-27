@@ -112,7 +112,7 @@ void AKCCrowdAgent::Tick(float DeltaSeconds)
 			return;
 		}
 		FVector Next;
-		if (!Volume->PickWalkTarget(Stream, Next))
+		if (!Volume->PickWalkTarget(GetActorLocation(), Stream, Next))
 		{
 			Pause();
 			return;
