@@ -212,6 +212,14 @@ enum class Band : uint8_t { Lower, Mid, Upper };
 /** A meaningful interaction (STREAMING.md 4.1). Bumping and walking past are not one. */
 enum class Interaction : uint8_t { Scanned, Questioned, Violence, Helped, Witnessed };
 
+/** The frame one level's ward grid was drawn in: centre, height range, ring width, and the ring each
+ *  compass segment turns to outskirts from (index by int(Segment)). Metres, +Y north, +X east. */
+struct WardFrame {
+    District level = District::Foundation;
+    double cx = 0, cy = 0, minZ = 0, maxZ = 0, ringWidth = 2000;
+    int outFrom[9] = {0, 1, 1, 1, 1, 1, 1, 1, 1};
+};
+
 struct Ward {
     WardId id = kNone;
     District level = District::Foundation;
@@ -350,6 +358,8 @@ struct World {
     std::vector<Rumour> rumours;
     std::vector<Bounty> bounties;
     std::vector<Ward> wards;
+    /** How each level's grid was drawn, so the game can ask which ward a point is in (WardAt). */
+    std::vector<WardFrame> wardFrames;
     /** City-wide promotions left (refilled daily), and crowd members already promoted, by crowd key. */
     int promotionsPool = 0;
     std::map<uint64_t, PersonaId> promotedFrom;

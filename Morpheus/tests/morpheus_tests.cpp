@@ -878,6 +878,42 @@ TEST(Wards_GridFromBuildings) {
     for (size_t i = 0; i < wards.size() && i < again.size(); ++i) CHECK(again[i].code == wards[i].code);
 }
 
+TEST(Wards_WardAtAgreesWithTheGrid) {
+    // The game asks "which ward is this point in?" (UKCWorldSimSubsystem). Every building must land in the
+    // ward the grid counted it in: per ward, the buildings WardAt puts there equal the grid's own count.
+    Tuning t;
+    std::vector<LevelBounds> levels;
+    std::vector<BuildingInfo> buildings;
+    StandInCity(t, 5, &levels, &buildings);
+    World w;
+    w.wards = BuildWardGrid(t, levels, buildings, &w.wardFrames);
+    CHECK(w.wardFrames.size() == levels.size());
+    std::map<WardId, int> counted;
+    int missing = 0;
+    for (const BuildingInfo& b : buildings) {
+        const WardId id = WardAt(w, b.level, b.x, b.y, b.z);
+        if (id == kNone) { ++missing; continue; }
+        CHECK(w.wards[id].level == b.level);
+        ++counted[id];
+    }
+    CHECK(missing == 0);
+    for (const Ward& wd : w.wards) CHECK(counted[wd.id] == wd.buildings);
+    // Far out past every ring: a segment's outskirts. A level with no grid: nothing.
+    const WardFrame& f = w.wardFrames[0];
+    const WardId far = WardAt(w, f.level, f.cx, f.cy + 1e6, f.minZ);
+    CHECK(far == kNone || (w.wards[far].outskirts && w.wards[far].segment == Segment::N));
+    World none;
+    CHECK(WardAt(none, District::Foundation, 0, 0, 0) == kNone);
+    // A band with no buildings falls back to its ring segment's nearest band: the top of a core building
+    // whose upper band is empty still reads as a core ward.
+    const WardId top = WardAt(w, f.level, f.cx, f.cy, f.maxZ + 500);
+    CHECK(top != kNone && w.wards[top].ring == 0);
+    // The simulation keeps the frames it built its stand-in grid with.
+    Simulation sim(5);
+    CHECK(sim.GetWorld().wardFrames.size() == levels.size());
+    CHECK(sim.WardAt(buildings[0].level, buildings[0].x, buildings[0].y, buildings[0].z) != kNone);
+}
+
 TEST(Wards_EveryResidentLivesInAPopulatedWardOfTheirLevel) {
     Simulation sim(21);
     const World& w0 = sim.GetWorld();

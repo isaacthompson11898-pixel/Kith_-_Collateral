@@ -38,7 +38,7 @@ The outskirts need no type: `FND-QX-SW` is *the southwest outskirts*.
 
 The grid is generated in the editor, then level design checks it.
 - **Rings:** each level map's centre point is the **geometric centre of its map bounds**, computed automatically. Rings are **2 km wide** (`ward_ring_width_m` = 2000, in `DA_Tuning`), so `Q0` is the core out to 2 km, `Q1` runs 2–4 km, and so on. Wider rings mean fewer, larger wards and fewer ward volumes to manage; raise the value if testing shows too many.
-- **Where the outskirts start:** the density of streamed buildings sets this. When the grid is built, the tool counts the buildings that stream in per ring segment. Where that count falls below `ward_outskirts_frac` (0.25) of the level's median buildings per segment, the rest of that segment is Outskirts. It's relative, so it fits every map without an absolute number. There's no hand-placed boundary, so it follows the city as built: if level design adds buildings further out, the rings move out with them.
+- **Where the outskirts start:** the density of streamed buildings sets this. When the grid is built, the tool measures the buildings that stream in per unit of ground in each ring segment (an outer segment covers more ground, so counts alone would mislead). Where that density falls below `ward_outskirts_frac` (0.25) of the level's median density per segment, the rest of that segment is Outskirts. It's relative, so it fits every map without an absolute number. There's no hand-placed boundary, so it follows the city as built: if level design adds buildings further out, the rings move out with them.
 - **A note on scale:** with 2 km rings, a level map only a few km across has just the core and one or two rings. That's fine for now; narrowing the rings later gives more wards if a level needs them.
 - **Segments:** each ring is split into eight 45° segments.
 - **Ward type:** taken from the tags on the buildings inside the ward (e.g. a purifier building → water treatment). Level design can override it.
@@ -236,7 +236,7 @@ Lines are still generated while Ren is away (`VOICE.md`), in this order:
 | Key | What it controls | Start |
 |---|---|---|
 | `ward_ring_width_m` | Width of each ward ring; wider means fewer wards | 2000 |
-| `ward_outskirts_frac` | A ring segment is Outskirts below this share of the level's median streamed buildings per segment | 0.25 |
+| `ward_outskirts_frac` | A ring segment is Outskirts below this share of the level's median building density per segment | 0.25 |
 | `populated_wards_per_level` | Wards with residents and stories; the rest are crowd only | 4–8 |
 | `crowd_density` | Extras per ward, scaled by each ward's `crowd_scale` | by tier |
 | `residents_per_ward` | Real people tracked per ward | 15–25 |
@@ -298,7 +298,13 @@ Lines are still generated while Ren is away (`VOICE.md`), in this order:
    - The pool never ran dry. With the defaults the ward budget (1 per ward per shift) is the only real limit. A busy player promotes about 1.4 people a day; by day 90 about a third of the residents on the two levels are people Ren promoted.
    - So stories fill up with people Ren knows (94 of 122 witnesses). That's the intent, but it may be too much: the plan wanted promotion rare. Lowering `promotions_pool_refill` (4 → 1 or 2) would make the pool bite.
    - Fading is rare (1 in 90 days), because only wards over `residents_per_ward` (20) fade anyone. Promoted people mostly stay.
-3. **Unreal prototype:** one ward volume in the Foundation greybox, with Mass crowd and Smart Object routines, and one scan → promote swap.
+3. **Unreal prototype (written 27 Dec 2026, not yet compiled in Unreal):** one ward volume in the Foundation greybox, with Mass crowd and Smart Object routines, and one scan → promote swap.
+
+   Built with plain actors instead of Mass and Smart Objects, because those are plugins (Tier 3). `AKCWardVolume` over an `AKCGreyboxStreet` becomes one ward and fills its streets with that ward's crowd. `KC.Ward.Interact` promotes the person in view, and Morpheus compiles into the game module with no new module. How to try it, what was checked, and the feasibility findings are in `Docs/WARDS_GREYBOX.md`.
+
+   Two changes to Morpheus came out of it:
+   - `WardAt` tells the game which ward a point is in.
+   - The outskirts cut uses density (buildings per ground area), not buildings per ring segment. The streamer's thin edge (12% of lots out to the map edge) still gives no outskirts against the median, so the reference is Isaac's call (`Docs/WARDS_GREYBOX.md` finding 5).
 4. **Bridge:**
    - load/unload hooks;
    - Morpheus queries;

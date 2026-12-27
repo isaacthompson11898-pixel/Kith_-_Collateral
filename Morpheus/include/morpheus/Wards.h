@@ -31,11 +31,17 @@ struct BuildingInfo {
 
 /** Build the wards for these levels from their buildings (STREAMING.md 2.2):
  *  ring = distance / ward_ring_width_m; segment = compass direction; band = height third;
- *  type = the most common valid tag; each segment is outskirts past its last ring holding at least
- *  ward_outskirts_frac of the level's median buildings per ring segment. Ids, codes, neighbours,
- *  crowd scale and the populated set are all filled in. Deterministic for the same input. */
+ *  type = the most common valid tag; each segment is outskirts past its last ring with a building
+ *  density (buildings per ground area, clipped to the level's bounds) of at least ward_outskirts_frac
+ *  of the level's median. Ids, codes, neighbours, crowd scale and the populated set are all filled in.
+ *  frames, if given, gets each level's frame for WardAt. Deterministic for the same input. */
 std::vector<Ward> BuildWardGrid(const Tuning& t, const std::vector<LevelBounds>& levels,
-                                const std::vector<BuildingInfo>& buildings);
+                                const std::vector<BuildingInfo>& buildings, std::vector<WardFrame>* frames = nullptr);
+
+/** The ward a point on a level is in, by the same rules the grid was built with (kNone if the grid has no
+ *  ward there). A band with no buildings in it falls back to the nearest band of the same ring segment,
+ *  so a player on an empty roof still stands in a ward. */
+WardId WardAt(const World& w, District level, double x, double y, double z);
 
 /** A stand-in city for headless runs: bounds and buildings per level, densest at the centre. */
 void StandInCity(const Tuning& t, uint64_t seed, std::vector<LevelBounds>* levels, std::vector<BuildingInfo>* buildings);

@@ -147,7 +147,7 @@ namespace morpheus {
     /* Wards (STREAMING.md section 2). The grid itself comes from the editor's building data;             \
        ward_sim_* only shape the stand-in grid Morpheus builds when it runs without the game. */             \
     X(double, ward_ring_width_m, 2000.0, "Width of each ward ring around the level's centre; wider means fewer wards") \
-    X(double, ward_outskirts_frac, 0.25, "A ring segment is outskirts below this share of the level's median buildings per segment") \
+    X(double, ward_outskirts_frac, 0.25, "A ring segment is outskirts below this share of the level's median building density per segment") \
     X(int, populated_wards_per_level, 6, "Wards per level with residents and stories; the rest are crowd only (4-8 until testing)") \
     X(int, ward_sim_rings, 3, "Stand-in grid: rings per level, counting the core, when no building data is loaded") \
     X(int, ward_sim_buildings, 900, "Stand-in grid: buildings per level, densest at the centre")              \

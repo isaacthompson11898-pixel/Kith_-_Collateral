@@ -86,7 +86,9 @@ public:
     // --- Wards, the crowd and promotion (STREAMING.md) ---------------------------------------------
     /** Replace the stand-in grid with the game's own (built by BuildWardGrid from streamed buildings).
      *  Every resident is placed again; nothing else in the world changes. */
-    void UseWardGrid(std::vector<Ward> wards);
+    void UseWardGrid(std::vector<Ward> wards, std::vector<WardFrame> frames = {});
+    /** The ward a point on a level is in (metres, +Y north, +X east); kNone outside the grid. */
+    WardId WardAt(District level, double x, double y, double z) const { return morpheus::WardAt(world_, level, x, y, z); }
     /** The crowd member in a ward's crowd slot: the same person every visit. The game spawns them from this. */
     CrowdMember CrowdAt(WardId ward, uint32_t slot) const;
     /** Ren dealt with a crowd member in a way that matters: they become a real resident, within budget

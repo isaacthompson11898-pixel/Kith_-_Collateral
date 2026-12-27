@@ -123,7 +123,8 @@ uint64_t Mix(uint64_t x) {
     return x;
 }
 
-double Median(std::vector<int> v) {
+template <typename T>
+double Median(std::vector<T> v) {
     if (v.empty()) return 0.0;
     std::sort(v.begin(), v.end());
     const size_t n = v.size();
@@ -164,8 +165,10 @@ std::string WardPhrase(const Ward& w) {
     return place + " in Ward " + std::to_string(w.ring) + " " + Title(ToString(w.segment));
 }
 
-std::vector<Ward> BuildWardGrid(const Tuning& t, const std::vector<LevelBounds>& levels, const std::vector<BuildingInfo>& buildings) {
+std::vector<Ward> BuildWardGrid(const Tuning& t, const std::vector<LevelBounds>& levels, const std::vector<BuildingInfo>& buildings,
+                                std::vector<WardFrame>* frames) {
     std::vector<Ward> out;
+    if (frames) frames->clear();
     const double width = std::max(1.0, t.ward_ring_width_m);
     for (const LevelBounds& lb : levels) {
         const double cx = 0.5 * (lb.minX + lb.maxX), cy = 0.5 * (lb.minY + lb.maxY);
@@ -190,19 +193,49 @@ std::vector<Ward> BuildWardGrid(const Tuning& t, const std::vector<LevelBounds>&
         }
         if (placed.empty()) continue;
 
-        // Outskirts: per segment, from the first ring that streams in too few buildings (STREAMING.md 2.2).
-        std::vector<int> counts;
-        for (const auto& [k, n] : cell) counts.push_back(n);
-        const double cut = t.ward_outskirts_frac * Median(counts);
+        // Outskirts by density (STREAMING.md 2.2): buildings per unit of ground, not per ring segment. An outer
+        // ring segment covers far more ground than an inner one (ring 15's is 31 times ring 1's), so counting
+        // buildings would call a thin edge dense. Ground is measured on a sample grid clipped to the level's
+        // bounds, so a segment cut off by the map edge isn't called sparse either.
+        std::map<std::pair<int, int>, double> ground;
+        {
+            const double spanX = lb.maxX - lb.minX, spanY = lb.maxY - lb.minY;
+            const double step = std::max({width / 8.0, spanX / 600.0, spanY / 600.0, 1e-3});
+            for (double y = lb.minY + step * 0.5; y < lb.maxY; y += step)
+                for (double x = lb.minX + step * 0.5; x < lb.maxX; x += step) {
+                    const double dx = x - cx, dy = y - cy;
+                    const int r = RingOf(dx, dy, width);
+                    ground[{r, r == 0 ? 0 : int(SegmentOf(dx, dy))}] += step * step;
+                }
+        }
+        auto density = [&](int r, int s) {
+            const auto c = cell.find({r, s});
+            if (c == cell.end()) return 0.0;
+            const auto g = ground.find({r, s});
+            // A building outside the bounds (sloppy input) still counts, over a minimum of one sample of ground.
+            return c->second / std::max(g == ground.end() ? 0.0 : g->second, width * width / 64.0);
+        };
+        std::vector<double> densities;
+        for (const auto& [k, n] : cell) densities.push_back(density(k.first, k.second));
+        const double cut = t.ward_outskirts_frac * Median(densities);
         // Past the last dense ring of each segment: a thin ring between two dense ones (a canal, a yard) stays city.
         int outFrom[9];
         for (int s = 1; s <= 8; ++s) {
             int lastDense = 0;
-            for (int r = 1; r <= maxRing; ++r) {
-                const auto it = cell.find({r, s});
-                if ((it == cell.end() ? 0 : it->second) >= cut) lastDense = r;
-            }
+            for (int r = 1; r <= maxRing; ++r)
+                if (density(r, s) >= cut && density(r, s) > 0) lastDense = r;
             outFrom[s] = lastDense + 1;
+        }
+        if (frames) {
+            WardFrame f;
+            f.level = lb.level;
+            f.cx = cx;
+            f.cy = cy;
+            f.minZ = lb.minZ;
+            f.maxZ = lb.maxZ;
+            f.ringWidth = width;
+            for (int s = 1; s <= 8; ++s) f.outFrom[s] = outFrom[s];
+            frames->push_back(f);
         }
 
         // Group buildings into wards: (ring, segment, band), or (outskirts, segment).
@@ -280,6 +313,31 @@ std::vector<Ward> BuildWardGrid(const Tuning& t, const std::vector<LevelBounds>&
         for (size_t k = 0; k < byDensity.size() && int(k) < t.populated_wards_per_level; ++k) out[byDensity[k]].populated = true;
     }
     return out;
+}
+
+WardId WardAt(const World& w, District level, double x, double y, double z) {
+    const WardFrame* f = nullptr;
+    for (const WardFrame& fr : w.wardFrames)
+        if (fr.level == level) f = &fr;
+    if (!f) return kNone;
+    const double dx = x - f->cx, dy = y - f->cy;
+    const int ring = RingOf(dx, dy, std::max(1.0, f->ringWidth));
+    const Segment seg = ring == 0 ? Segment::None : SegmentOf(dx, dy);
+    if (ring > 0 && ring >= f->outFrom[int(seg)]) {
+        for (const Ward& wd : w.wards)
+            if (wd.level == level && wd.outskirts && wd.segment == seg) return wd.id;
+        return kNone;
+    }
+    const double rel = (z - f->minZ) / std::max(1e-6, f->maxZ - f->minZ);
+    const int band = rel < 1.0 / 3.0 ? 0 : rel < 2.0 / 3.0 ? 1 : 2;
+    WardId best = kNone;
+    int bestGap = 99;
+    for (const Ward& wd : w.wards) {
+        if (wd.level != level || wd.outskirts || wd.ring != ring || wd.segment != seg) continue;
+        const int gap = std::abs(int(wd.band) - band);
+        if (gap < bestGap) { bestGap = gap; best = wd.id; }  // wards are in band order: ties go to the lower band
+    }
+    return best;
 }
 
 void StandInCity(const Tuning& t, uint64_t seed, std::vector<LevelBounds>* levels, std::vector<BuildingInfo>* buildings) {

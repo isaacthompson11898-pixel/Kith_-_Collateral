@@ -20,10 +20,16 @@ Simulation::Simulation(uint64_t seed, const Tuning& tuning, const DirectorConfig
     std::vector<LevelBounds> levels;
     std::vector<BuildingInfo> buildings;
     StandInCity(world_.tuning, seed, &levels, &buildings);
-    SetUpWards(world_, BuildWardGrid(world_.tuning, levels, buildings));
+    std::vector<WardFrame> frames;
+    std::vector<Ward> wards = BuildWardGrid(world_.tuning, levels, buildings, &frames);
+    world_.wardFrames = std::move(frames);
+    SetUpWards(world_, std::move(wards));
 }
 
-void Simulation::UseWardGrid(std::vector<Ward> wards) { SetUpWards(world_, std::move(wards)); }
+void Simulation::UseWardGrid(std::vector<Ward> wards, std::vector<WardFrame> frames) {
+    world_.wardFrames = std::move(frames);
+    SetUpWards(world_, std::move(wards));
+}
 
 CrowdMember Simulation::CrowdAt(WardId ward, uint32_t slot) const { return MakeCrowdMember(world_, ward, slot); }
 

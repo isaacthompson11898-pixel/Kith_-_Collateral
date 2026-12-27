@@ -1,4 +1,4 @@
-Season: seed 7, 90 days, 2 levels, 12 populated wards, 153 crowd-only wards on the route
+Season: seed 7, 90 days, 2 levels, 12 populated wards, 152 crowd-only wards on the route
 Budgets: 1 per ward per shift, pool 12 (+4/day), fade after 10 days
 Day 1: the Core, Lower Mine Works [FND-Q0-MINE_WORKS-LOW]
   promoted: miner, no record -> Ari Ivelmar (labourer, FND-Q0-MINE_WORKS-LOW) (scanned)
@@ -377,6 +377,6 @@ Day 90: Ward 1 West, Fight Pits [FND-Q1-W-FIGHT_PITS-MID]
   next-story checks 30; skeletons with people Ren knows 126; order broken 0
   gossip heard in 57 ward visits, 130 lines
 == Replay ==
-  state hash 6b1cf0a86b3244bc, second run identical
+  state hash 876db401c14868d1, second run identical
 
 All checks hold.
