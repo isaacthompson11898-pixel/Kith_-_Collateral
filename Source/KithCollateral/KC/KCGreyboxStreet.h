@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "KC/KCFacade.h"
 #include "KC/KCStreetLayout.h"
 #include "KCGreyboxStreet.generated.h"
 
@@ -9,8 +10,8 @@ class AKCBuildingShell;
 class UStaticMeshComponent;
 
 /**
- * Greybox spike: one street lined with enterable buildings, laid out from a district profile, to walk and judge the feel.
- * shortcut: builds every interior up front and saves none of them; load the ground floor on approach (BLD-04) before a street gets long.
+ * Greybox spike: a few blocks of enterable buildings with streets, side streets and junctions, laid out from a district profile.
+ * shortcut: builds every interior up front and saves none of them; load the ground floor on approach (BLD-04) before an area gets large.
  */
 UCLASS()
 class KITHCOLLATERAL_API AKCGreyboxStreet : public AActor
@@ -29,10 +30,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street")
 	FKCStreetProfile Profile;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street", meta = (Units = "cm", ClampMin = "500.0"))
-	float StreetLength = 12000.f;
+	/** Shops and signs for every building. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street")
+	FKCFacadeParams FacadeParams;
 
-	/** Change for a different street with the same character. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street", meta = (Units = "cm"))
+	FVector2D Size = FVector2D(11000.0, 10000.0);
+
+	/** Change for different streets with the same character. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Street")
 	int32 Seed = 1;
 

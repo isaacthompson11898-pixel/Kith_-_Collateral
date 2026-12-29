@@ -751,6 +751,10 @@ int32 FKCBuildingGenerator::HashFootprint(const FKCBuildingFootprint& Footprint)
 	Mix(Quantise(Footprint.Height));
 	Mix(Quantise(Footprint.EntrancePoint.X));
 	Mix(Quantise(Footprint.EntrancePoint.Y));
+	if (Footprint.Variation != 0) // buildings without one keep the hash they had before it existed
+	{
+		Mix(Footprint.Variation);
+	}
 	return static_cast<int32>(Hash);
 }
 
