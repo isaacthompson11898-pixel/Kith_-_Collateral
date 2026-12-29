@@ -50,6 +50,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Tuning", meta = (Units = "cm"))
 	float BoardRange = 200.f;
 
+	/** How close to a seatless vehicle's hull (flying car, small ship) the player must be to take it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Maneuver|Tuning", meta = (Units = "cm"))
+	float VehicleBoardRange = 300.f;
+
 	UPROPERTY(EditAnywhere, Category = "Maneuver|Keys")
 	FKey SprintKey = EKeys::LeftShift;
 

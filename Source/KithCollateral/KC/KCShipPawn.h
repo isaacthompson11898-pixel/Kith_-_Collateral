@@ -6,7 +6,6 @@
 #include "InputCoreTypes.h"
 #include "KCShipPawn.generated.h"
 
-class UBoxComponent;
 class UCameraComponent;
 class USpringArmComponent;
 class UInputAction;
@@ -55,9 +54,9 @@ struct KITHCOLLATERAL_API FKCBoostTank
 };
 
 /**
- * Pilotable ship. Reparent a ship Blueprint to this class: its meshes ride on ShipRoot, a collision box is
- * fitted to their bounds at BeginPlay. The player takes the controls at a pilot seat (components tagged PilotSeatTag)
- * and leaves back to that seat with the same key.
+ * Pilotable ship. Reparent a ship Blueprint to this class: its meshes ride on ShipRoot, and one oriented collision box
+ * per major part is fitted at BeginPlay and swept as the ship moves. Never streamed out by World Partition.
+ * The player takes the controls at a pilot seat (components tagged PilotSeatTag) and leaves back to that seat with the same key.
  * Flight is arcade hover: thrust/strafe/lift with drag and a speed cap, mouse turns and pitches, Q/E roll; no gravity.
  * shortcut: keys are FKey settings and input actions are built at runtime; move to input assets when controls are designed.
  */
@@ -90,12 +89,36 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ship")
 	bool CanBeBoarded() const { return !Pilot.IsValid() && !IsSeatChangeCoolingDown(); }
 
+	/** True when Location is within Range of the hull (only for ships boardable from anywhere). */
+	UFUNCTION(BlueprintPure, Category = "Ship")
+	bool IsNearHull(const FVector& Location, float Range) const;
+
+	/** Re-fits the hull boxes (and, with bCameraFromSize, the chase camera) to the meshes on the ship and any actors attached to it. */
+	UFUNCTION(BlueprintCallable, Category = "Ship")
+	void RefitHull();
+
+	/** For vehicles without seats: board from anywhere near the hull; leaving stands the pilot on the roof. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship")
+	bool bBoardAnywhere = false;
+
+	/** Sets the chase camera's distance and height from the hull size (small vehicles get a closer camera). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship")
+	bool bCameraFromSize = false;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship")
 	TObjectPtr<USceneComponent> ShipRoot;
 
-	/** Fitted to the ship's meshes at BeginPlay; used for sweeping movement. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship")
-	TObjectPtr<UBoxComponent> CollisionBox;
+	/** Most hull boxes swept per frame (largest parts first). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Collision", meta = (ClampMin = "1", ClampMax = "64"))
+	int32 MaxHullParts = 24;
+
+	/** Parts smaller than this (largest half-size) don't get a hull box; they sit inside bigger parts. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Collision", meta = (Units = "cm"))
+	float MinHullPartSize = 150.f;
+
+	/** Draws the hull boxes in play (development builds), to check the fit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Collision")
+	bool bDrawHull = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship")
 	TObjectPtr<USpringArmComponent> CameraBoom;
@@ -136,6 +159,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship")
 	FName PilotSeatTag = TEXT("PilotSeat");
 
+	/**
+	 * World Partition loading range (cm) forced for every grid while this ship is in play, so the world doesn't
+	 * unload around a fast-flying ship. 0 = leave the level's own range.
+	 * shortcut: per-ship runtime override; move to level/grid settings and HLODs when real levels are built.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship", meta = (Units = "cm"))
+	float StreamingRangeOverride = 1000000.f;
+
 	/** Shows throttle, speed, boost and what the ship bumped into (development builds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship")
 	bool bShowFlightReadout = true;
@@ -172,7 +203,18 @@ protected:
 
 private:
 	void BuildInput();
-	void FitCollisionToMeshes();
+	/** Builds one oriented box per major mesh part, in actor space. */
+	void FitHullParts();
+	/** Sweeps every hull box by Move; returns the earliest blocking hit, if any. */
+	bool SweepHull(const FVector& Move, FHitResult& OutHit) const;
+
+	struct FHullPart
+	{
+		FTransform Local;   // box centre + rotation relative to the actor
+		FVector Extent;     // half-size, already scaled
+	};
+	TArray<FHullPart> HullParts;
+	FBox HullBoundsLocal = FBox(ForceInit);
 	void SetThrust(const FInputActionValue& Value) { ThrustInput = Value.Get<float>(); }
 	void SetStrafe(const FInputActionValue& Value) { StrafeInput = Value.Get<float>(); }
 	void SetLift(const FInputActionValue& Value) { LiftInput = Value.Get<float>(); }

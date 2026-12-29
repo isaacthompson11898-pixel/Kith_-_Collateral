@@ -1,8 +1,10 @@
 #include "KC/KCShipPawn.h"
 
 #include "Camera/CameraComponent.h"
-#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/StaticMesh.h"
 #include "Components/ChildActorComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -16,6 +18,7 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 AKCShipPawn::AKCShipPawn()
 {
@@ -24,15 +27,14 @@ AKCShipPawn::AKCShipPawn()
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationRoll = false;
 
+#if WITH_EDITORONLY_DATA
+	// A flying ship leaves its World Partition cell; streaming it out would unload the ship (and its pilot) mid-flight.
+	bIsSpatiallyLoaded = false;
+#endif
+
 	ShipRoot = CreateDefaultSubobject<USceneComponent>(TEXT("ShipRoot"));
 	ShipRoot->SetMobility(EComponentMobility::Movable);
 	RootComponent = ShipRoot;
-
-	// Only a shape for the movement sweep; it never collides itself.
-	CollisionBox = CreateDefaultSubobject<UBoxComponent>(TEXT("CollisionBox"));
-	CollisionBox->SetupAttachment(ShipRoot);
-	CollisionBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	CollisionBox->SetHiddenInGame(true);
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(ShipRoot);
@@ -104,31 +106,123 @@ void AKCShipPawn::BeginPlay()
 		}
 	}
 
-	FitCollisionToMeshes();
+	RefitHull();
 	BuildInput();
+
+	if (StreamingRangeOverride > 0.f)
+	{
+		// The override is per streaming partition and resets each play session. L_Proto_01 uses a runtime hash set
+		// (partitions named by the level's runtime settings); the indexed form covers spatial-hash levels.
+		// shortcut: console overrides are compiled out of Shipping; set the partition loading range in the level before release.
+		for (const TCHAR* Partition : { TEXT("MainGrid"), TEXT("MainLayer") })
+		{
+			UKismetSystemLibrary::ExecuteConsoleCommand(this,
+				FString::Printf(TEXT("wp.Runtime.OverrideRuntimeLoadingRange -grid=%s -range=%.0f"), Partition, StreamingRangeOverride));
+		}
+		for (int32 Grid = 0; Grid < 4; ++Grid)
+		{
+			UKismetSystemLibrary::ExecuteConsoleCommand(this,
+				FString::Printf(TEXT("wp.Runtime.OverrideRuntimeSpatialHashLoadingRange -grid=%d -range=%.0f"), Grid, StreamingRangeOverride));
+		}
+	}
 	// Chase camera sits behind the nose, not behind the actor's X axis.
 	CameraBoom->SetRelativeRotation(FRotator(0.f, NoseYaw, 0.f));
 }
 
-void AKCShipPawn::FitCollisionToMeshes()
+void AKCShipPawn::FitHullParts()
 {
-	// Local-space bounds of every visible part, so any ship Blueprint gets a sensible sweep box.
-	const FTransform ToLocal = GetActorTransform().Inverse();
-	FBox LocalBounds(ForceInit);
-	TArray<UPrimitiveComponent*> Prims;
-	GetComponents<UPrimitiveComponent>(Prims, /*bIncludeFromChildActors=*/true);
-	for (const UPrimitiveComponent* Prim : Prims)
+	// One box per visible mesh part, oriented with the part, so the ship collides close to its real outline.
+	HullParts.Reset();
+	HullBoundsLocal = FBox(ForceInit);
+	const FTransform ActorTransform = GetActorTransform();
+	TArray<UStaticMeshComponent*> Meshes;
+	GetComponents<UStaticMeshComponent>(Meshes, /*bIncludeFromChildActors=*/true);
+	// Vehicles attached to this shell count as hull; a riding pilot (and their gun) does not.
+	TArray<AActor*> Attached;
+	GetAttachedActors(Attached, true, true);
+	for (const AActor* Rider : Attached)
 	{
-		if (Prim != CollisionBox && Prim->IsVisible() && Prim->IsRegistered())
+		if (!Rider->IsA<APawn>())
 		{
-			LocalBounds += Prim->Bounds.GetBox().TransformBy(ToLocal);
+			TArray<UStaticMeshComponent*> RiderMeshes;
+			Rider->GetComponents<UStaticMeshComponent>(RiderMeshes);
+			Meshes.Append(RiderMeshes);
 		}
 	}
-	if (LocalBounds.IsValid)
+	for (const UStaticMeshComponent* Mesh : Meshes)
 	{
-		CollisionBox->SetRelativeLocation(LocalBounds.GetCenter());
-		CollisionBox->SetBoxExtent(LocalBounds.GetExtent());
+		if (!Mesh->IsVisible() || !Mesh->GetStaticMesh())
+		{
+			continue;
+		}
+		const FBox MeshBox = Mesh->GetStaticMesh()->GetBoundingBox();
+		const FTransform PartToActor = Mesh->GetComponentTransform().GetRelativeTransform(ActorTransform);
+		const FVector Extent = MeshBox.GetExtent() * PartToActor.GetScale3D().GetAbs();
+		if (Extent.GetMax() < MinHullPartSize)
+		{
+			continue;
+		}
+		HullParts.Add({ FTransform(PartToActor.GetRotation(), PartToActor.TransformPosition(MeshBox.GetCenter())), Extent });
+		HullBoundsLocal += MeshBox.TransformBy(PartToActor);
 	}
+	// Largest parts first; the cap keeps the per-frame sweep count bounded.
+	HullParts.Sort([](const FHullPart& A, const FHullPart& B) { return A.Extent.X * A.Extent.Y * A.Extent.Z > B.Extent.X * B.Extent.Y * B.Extent.Z; });
+	if (HullParts.Num() > MaxHullParts)
+	{
+		HullParts.SetNum(MaxHullParts);
+	}
+}
+
+void AKCShipPawn::RefitHull()
+{
+	FitHullParts();
+	if (bCameraFromSize && HullBoundsLocal.IsValid)
+	{
+		const float Size = HullBoundsLocal.GetExtent().Size();
+		CameraBoom->TargetArmLength = FMath::Clamp(Size * 3.5f, 600.f, 8000.f);
+		CameraBoom->SocketOffset = FVector(0.f, 0.f, FMath::Clamp(Size * 0.8f, 150.f, 2000.f));
+	}
+}
+
+bool AKCShipPawn::IsNearHull(const FVector& Location, float Range) const
+{
+	return bBoardAnywhere && HullBoundsLocal.IsValid
+		&& HullBoundsLocal.ComputeSquaredDistanceToPoint(GetActorTransform().InverseTransformPosition(Location)) <= FMath::Square(Range);
+}
+
+bool AKCShipPawn::SweepHull(const FVector& Move, FHitResult& OutHit) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCShipMove), false, this);
+	if (Pilot.IsValid())
+	{
+		Params.AddIgnoredActor(Pilot.Get());
+	}
+	TArray<AActor*> Attached;
+	GetAttachedActors(Attached, true, true);
+	Params.AddIgnoredActors(Attached);
+
+	const FTransform ActorTransform = GetActorTransform();
+	bool bBlocked = false;
+	for (const FHullPart& Part : HullParts)
+	{
+		const FTransform World = Part.Local * ActorTransform;
+		const FVector Start = World.GetLocation();
+		FHitResult Hit;
+		// Parts already touching something (e.g. landing gear on the pad) must not trap the ship.
+		if (GetWorld()->SweepSingleByChannel(Hit, Start, Start + Move, World.GetRotation(), ECC_Pawn, FCollisionShape::MakeBox(Part.Extent), Params)
+			&& !Hit.bStartPenetrating && (!bBlocked || Hit.Time < OutHit.Time))
+		{
+			OutHit = Hit;
+			bBlocked = true;
+		}
+#if ENABLE_DRAW_DEBUG
+		if (bDrawHull)
+		{
+			DrawDebugBox(GetWorld(), Start, Part.Extent, World.GetRotation(), FColor::Green, false, -1.f, 0, 4.f);
+		}
+#endif
+	}
+	return bBlocked;
 }
 
 void AKCShipPawn::BuildInput()
@@ -260,23 +354,10 @@ void AKCShipPawn::Tick(float DeltaTime)
 		return;
 	}
 
-	// Sweep the fitted box; slide along whatever it hits.
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCShipMove), false, this);
-	if (Pilot.IsValid())
-	{
-		Params.AddIgnoredActor(Pilot.Get());
-	}
-	TArray<AActor*> Attached;
-	GetAttachedActors(Attached, true, true);
-	Params.AddIgnoredActors(Attached);
-
-	const FVector Start = CollisionBox->GetComponentLocation();
+	// Sweep the hull boxes; slide along whatever they hit first.
 	FHitResult Hit;
-	const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Start, Start + Move, CollisionBox->GetComponentQuat(), ECC_Pawn,
-		FCollisionShape::MakeBox(CollisionBox->GetScaledBoxExtent()), Params);
-	// Starting overlapped (e.g. parked on its landing pad) must not trap the ship.
 	const AActor* BlockedBy = nullptr;
-	if (bHit && !Hit.bStartPenetrating)
+	if (SweepHull(Move, Hit))
 	{
 		Move *= FMath::Max(0.f, Hit.Time - 0.01f);
 		Velocity = FVector::VectorPlaneProject(Velocity, Hit.ImpactNormal);
@@ -313,7 +394,8 @@ bool AKCShipPawn::IsSeatChangeCoolingDown() const
 bool AKCShipPawn::Board(ACharacter* NewPilot, USceneComponent* Seat)
 {
 	APlayerController* PC = NewPilot ? Cast<APlayerController>(NewPilot->GetController()) : nullptr;
-	if (!PC || !Seat || !CanBeBoarded())
+	// Seatless vehicles (bBoardAnywhere) are boarded without a seat.
+	if (!PC || (!Seat && !bBoardAnywhere) || !CanBeBoarded())
 	{
 		return false;
 	}
@@ -343,18 +425,30 @@ void AKCShipPawn::Disembark()
 	}
 	LastSeatChangeTime = GetWorld()->GetTimeSeconds();
 
-	// Stand up just behind the seat (relative to the nose), on the deck below it.
 	const FVector NoseForward = (GetActorQuat() * FRotator(0.f, NoseYaw, 0.f).Quaternion()).GetForwardVector();
 	const USceneComponent* Seat = PilotSeat.Get();
-	const FVector SeatLocation = Seat ? Seat->GetComponentLocation() : GetActorLocation();
 	const float HalfHeight = Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	FVector StandPoint = SeatLocation - NoseForward * 100.f + FVector(0.f, 0.f, HalfHeight);
 
-	// The deck is part of the ship, so this trace must not ignore the ship.
+	// With a seat: stand up just behind it (relative to the nose), on the deck below.
+	// Without (cars, small ships): stand on the roof, so leaving mid-air doesn't drop the pilot.
+	FVector Probe;
+	float ProbeDepth = 400.f;
+	if (Seat)
+	{
+		Probe = Seat->GetComponentLocation() - NoseForward * 100.f + FVector(0.f, 0.f, 100.f);
+	}
+	else
+	{
+		const FVector Top = GetActorTransform().TransformPosition(FVector(HullBoundsLocal.GetCenter().X, HullBoundsLocal.GetCenter().Y, HullBoundsLocal.Max.Z));
+		Probe = Top + FVector(0.f, 0.f, 200.f);
+		ProbeDepth = HullBoundsLocal.GetSize().Z + 400.f;
+	}
+	FVector StandPoint = Probe + FVector(0.f, 0.f, HalfHeight);
+
+	// The deck / roof is part of the vehicle, so this trace must not ignore it.
 	FHitResult Floor;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(KCShipExit), false, Body);
-	const FVector TraceStart = SeatLocation - NoseForward * 100.f + FVector(0.f, 0.f, 100.f);
-	if (GetWorld()->LineTraceSingleByChannel(Floor, TraceStart, TraceStart - FVector(0.f, 0.f, 400.f), ECC_Visibility, Params))
+	if (GetWorld()->LineTraceSingleByChannel(Floor, Probe, Probe - FVector(0.f, 0.f, ProbeDepth), ECC_Visibility, Params))
 	{
 		StandPoint = Floor.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 5.f);
 	}

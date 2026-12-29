@@ -12,6 +12,7 @@
 #include "KC/KCAnimVars.h"
 #include "KC/KCRevolverComponent.h"
 #include "KC/KCShipPawn.h"
+#include "KC/KCTrafficDirector.h"
 
 UKCManeuverComponent::UKCManeuverComponent()
 {
@@ -190,7 +191,7 @@ bool UKCManeuverComponent::TryBoardShip()
 	{
 		return false;
 	}
-	// Only a pilot seat within reach puts the player at the controls.
+	// A pilot seat within reach, or the hull of a seatless vehicle already taken out of traffic.
 	const FVector From = Character->GetActorLocation();
 	for (TActorIterator<AKCShipPawn> It(GetWorld()); It; ++It)
 	{
@@ -200,6 +201,19 @@ bool UKCManeuverComponent::TryBoardShip()
 			{
 				return It->Board(Character, Seat);
 			}
+			if (It->IsNearHull(From, VehicleBoardRange))
+			{
+				return It->Board(Character, nullptr);
+			}
+		}
+	}
+	// Otherwise any traffic vehicle (flying past or parked) within reach becomes pilotable.
+	for (TActorIterator<AKCTrafficDirector> It(GetWorld()); It; ++It)
+	{
+		if (AActor* Vehicle = It->FindVehicleNear(From, VehicleBoardRange))
+		{
+			AKCShipPawn* Shell = It->MakePilotable(Vehicle);
+			return Shell && Shell->Board(Character, nullptr);
 		}
 	}
 	return false;
